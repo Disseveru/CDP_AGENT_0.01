@@ -222,10 +222,12 @@ async function fetchWithTimeout(
   url: string,
   init: RequestInit = {},
 ): Promise<{ status: number; ok: boolean; text: string }> {
-  return withSafePublicUrl(url, async (safeUrl, dispatcher) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
-    try {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  try {
+    return await withSafePublicUrl(
+      url,
+      async (safeUrl, dispatcher) => {
       const res = await fetch(safeUrl, {
         ...init,
         redirect: "manual",
@@ -237,10 +239,12 @@ async function fetchWithTimeout(
         ok: res.ok,
         text: await res.text(),
       };
-    } finally {
-      clearTimeout(timer);
-    }
-  });
+      },
+      { signal: controller.signal },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function probeX402Endpoint(input: {

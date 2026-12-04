@@ -1062,9 +1062,20 @@ function buildMcpServer(state: RuntimeState): McpServer {
     "create_inbox",
     "Create a free webhook inbox. Returns inboxId, secret, and webhookUrl. POST any JSON to webhookUrl; drain_inbox pulls events into your agent.",
     {},
-    async () => ({
-      content: [{ type: "text" as const, text: JSON.stringify(await createInbox(), null, 2) }],
-    }),
+    async () => {
+      const allowed = await allowRateLimitedRequest(
+        "inbox-create",
+        "global",
+        CONFIG.inboxCreationRateLimit,
+        CONFIG.inboxCreationRateWindowSec,
+      );
+      if (!allowed) {
+        throw new Error("Inbox creation rate limit exceeded. Retry later.");
+      }
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify(await createInbox(), null, 2) }],
+      };
+    },
   );
 
   const paidTools = isReady(state)

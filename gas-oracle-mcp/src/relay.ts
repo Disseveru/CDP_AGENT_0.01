@@ -78,10 +78,10 @@ export async function relayPost(input: RelayPostInput): Promise<RelayPostResult>
   }
 
   const extraHeaders = sanitizeRequestHeaders(input.headers);
-  const upstream = await withSafePublicUrl(input.url, async (parsed, dispatcher) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    try {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    const upstream = await withSafePublicUrl(input.url, async (parsed, dispatcher) => {
       const res = await fetch(parsed.toString(), {
         method,
         redirect: "manual",
@@ -100,31 +100,31 @@ export async function relayPost(input: RelayPostInput): Promise<RelayPostResult>
         contentType: res.headers.get("content-type"),
         text: await readLimitedText(res, MAX_RESPONSE_BYTES),
       };
-    } finally {
-      clearTimeout(timer);
-    }
-  });
+    }, { signal: controller.signal });
 
-  const responseContentType = upstream.contentType;
-  const responseText = upstream.text;
+    const responseContentType = upstream.contentType;
+    const responseText = upstream.text;
 
-  let responseBody: unknown = responseText;
-  if (responseContentType?.includes("application/json")) {
-    try {
-      responseBody = JSON.parse(responseText);
-    } catch {
-      responseBody = responseText;
+    let responseBody: unknown = responseText;
+    if (responseContentType?.includes("application/json")) {
+      try {
+        responseBody = JSON.parse(responseText);
+      } catch {
+        responseBody = responseText;
+      }
     }
+
+    return {
+      timestamp: new Date().toISOString(),
+      url: input.url,
+      method,
+      status: upstream.status,
+      contentType: responseContentType,
+      responseBody,
+      responseText: typeof responseBody === "string" ? responseBody : null,
+      relayedInMs: Date.now() - started,
+    };
+  } finally {
+    clearTimeout(timer);
   }
-
-  return {
-    timestamp: new Date().toISOString(),
-    url: input.url,
-    method,
-    status: upstream.status,
-    contentType: responseContentType,
-    responseBody,
-    responseText: typeof responseBody === "string" ? responseBody : null,
-    relayedInMs: Date.now() - started,
-  };
 }

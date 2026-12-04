@@ -128,21 +128,21 @@ export function matchSettlementRecipient(
   toMatched: boolean | null;
   matchedBy: VerifySettlementResult["matchedBy"];
 } {
-  if (!expected.to) {
+  if (!expected.to && !expected.token && !expected.amountAtomic) {
     return { toMatched: null, matchedBy: null };
   }
 
-  const expectedTo = expected.to.toLowerCase();
+  const expectedTo = expected.to?.toLowerCase();
   const expectedToken = expected.token?.toLowerCase();
   const expectedAmount = expected.amountAtomic;
   const transferMatch = tx.tokenTransfers.some(
     (transfer) =>
-      transfer.to.toLowerCase() === expectedTo &&
+      (!expectedTo || transfer.to.toLowerCase() === expectedTo) &&
       (!expectedToken || transfer.token.toLowerCase() === expectedToken) &&
       (!expectedAmount || transfer.value === expectedAmount),
   );
   const transactionMatch =
-    tx.to?.toLowerCase() === expectedTo &&
+    (!expectedTo || tx.to?.toLowerCase() === expectedTo) &&
     !expectedToken &&
     (!expectedAmount || tx.valueWei === expectedAmount);
   return {
@@ -178,7 +178,11 @@ export async function verifySettlementTx(input: VerifySettlementInput): Promise<
   if (toMatched === false) {
     return {
       verified: false,
-      reason: `Recipient mismatch. transaction to=${tx.to}; token transfers=${tx.tokenTransfers.length}; expected=${expectedTo}`,
+      reason:
+        `Settlement constraints did not match. transaction to=${tx.to}; ` +
+        `token transfers=${tx.tokenTransfers.length}; expectedTo=${expectedTo}; ` +
+        `expectedToken=${input.expectedToken ?? "any"}; ` +
+        `expectedAmountAtomic=${input.expectedAmountAtomic ?? "any"}`,
       tx,
       expectedTo,
       toMatched,
@@ -188,7 +192,10 @@ export async function verifySettlementTx(input: VerifySettlementInput): Promise<
 
   return {
     verified: true,
-    reason: "Settlement transaction succeeded on-chain.",
+    reason:
+      toMatched === true
+        ? "Settlement transaction succeeded and matched all supplied constraints."
+        : "Settlement transaction succeeded on-chain.",
     tx,
     expectedTo,
     toMatched,

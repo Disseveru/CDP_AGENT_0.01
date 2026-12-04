@@ -46,6 +46,30 @@ test("Render production webhooks use in-memory fallback when Redis is disabled",
   }
 });
 
+test("Render production inbox creation uses a global in-memory rate limit without Redis", async () => {
+  resetMemoryRateLimits();
+  resetRedisClientForTests();
+  const previous = {
+    REDIS_URL: process.env.REDIS_URL,
+    RENDER: process.env.RENDER,
+    RENDER_SERVICE_TYPE: process.env.RENDER_SERVICE_TYPE,
+  };
+  delete process.env.REDIS_URL;
+  process.env.RENDER = "true";
+  process.env.RENDER_SERVICE_TYPE = "web";
+  try {
+    assert.equal(await allowRateLimitedRequest("inbox-create", "global", 1, 60), true);
+    assert.equal(await allowRateLimitedRequest("inbox-create", "global", 1, 60), false);
+  } finally {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    resetMemoryRateLimits();
+    resetRedisClientForTests();
+  }
+});
+
 test("Render production CAPTCHA stays fail-closed when Redis is disabled", async () => {
   resetRedisClientForTests();
   const previous = {

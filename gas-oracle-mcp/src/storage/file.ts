@@ -19,7 +19,10 @@ export class FileStorage {
   /** Serializes read-modify-write per inbox (async fs yields between read and write). */
   private readonly inboxChains = new Map<string, Promise<unknown>>();
 
-  constructor(private readonly dataDir: string) {}
+  constructor(
+    private readonly dataDir: string,
+    private readonly options: { maxInboxes?: number; ttlMs?: number } = {},
+  ) {}
 
   async init(): Promise<void> {
     fs.mkdirSync(this.dataDir, { recursive: true });
@@ -39,11 +42,19 @@ export class FileStorage {
   }
 
   async createInbox(): Promise<{ inboxId: string; secret: string; createdAt: string }> {
-    const inboxId = crypto.randomBytes(12).toString("hex");
-    const secret = crypto.randomBytes(24).toString("hex");
-    const createdAt = new Date().toISOString();
-    await this.writeInbox({ inboxId, secret, createdAt, events: [] });
-    return { inboxId, secret, createdAt };
+    return this.runExclusive("__create__", async () => {
+      const active = await this.pruneExpiredInboxes();
+      const maxInboxes = this.options.maxInboxes ?? 10_000;
+      if (active >= maxInboxes) {
+        throw new Error(`Inbox storage quota reached (maximum ${maxInboxes})`);
+      }
+
+      const inboxId = crypto.randomBytes(12).toString("hex");
+      const secret = crypto.randomBytes(24).toString("hex");
+      const createdAt = new Date().toISOString();
+      await this.writeInbox({ inboxId, secret, createdAt, events: [] });
+      return { inboxId, secret, createdAt };
+    });
   }
 
   async appendEvent(
@@ -234,6 +245,30 @@ export class FileStorage {
     return events
       .filter((event) => new Date(event.receivedAt).getTime() > cutoff)
       .slice(-MAX_EVENTS_PER_INBOX);
+  }
+
+  private async pruneExpiredInboxes(): Promise<number> {
+    const ttlMs = this.options.ttlMs ?? 30 * 24 * 60 * 60 * 1000;
+    const cutoff = Date.now() - ttlMs;
+    const entries = await fs.promises.readdir(this.dataDir, { withFileTypes: true });
+    let active = 0;
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith(".json")) {
+        continue;
+      }
+      const inboxId = entry.name.slice(0, -".json".length);
+      if (!INBOX_ID_PATTERN.test(inboxId)) {
+        continue;
+      }
+
+      const record = await this.readInbox(inboxId);
+      if (record && new Date(record.createdAt).getTime() < cutoff) {
+        await fs.promises.unlink(this.inboxPath(inboxId));
+      } else {
+        active += 1;
+      }
+    }
+    return active;
   }
 
   private secretsMatch(expected: string, provided: string): boolean {

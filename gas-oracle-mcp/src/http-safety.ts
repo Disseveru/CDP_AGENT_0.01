@@ -17,6 +17,12 @@ function normalizeIpv4(ip: string): string {
     if (net.isIPv4(mapped)) {
       return mapped;
     }
+    const hexMapped = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
+    if (hexMapped) {
+      const high = Number.parseInt(hexMapped[1], 16);
+      const low = Number.parseInt(hexMapped[2], 16);
+      return `${high >>> 8}.${high & 255}.${low >>> 8}.${low & 255}`;
+    }
   }
   return ip;
 }
@@ -76,8 +82,46 @@ interface SafePublicUrl {
   addresses: Array<{ address: string; family: number }>;
 }
 
+function abortError(): Error {
+  return new DOMException("The operation was aborted", "AbortError");
+}
+
+async function awaitWithSignal<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  if (signal.aborted) {
+    throw abortError();
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** Resolves a URL once and blocks localhost, cloud metadata, and private networks. */
-export async function resolveSafePublicUrl(rawUrl: string): Promise<SafePublicUrl> {
+export async function resolveSafePublicUrl(
+  rawUrl: string,
+  signal?: AbortSignal,
+): Promise<SafePublicUrl> {
+  if (signal?.aborted) {
+    throw abortError();
+  }
+
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -97,8 +141,12 @@ export async function resolveSafePublicUrl(rawUrl: string): Promise<SafePublicUr
     throw new Error("Blocked hostname");
   }
 
+  const mappedAddress = normalizeIpv4(hostname);
   const numericIp = parseNumericHostname(hostname);
   if (numericIp && isPrivateIp(numericIp)) {
+    throw new Error("Blocked private IP address");
+  }
+  if (mappedAddress !== hostname && isPrivateIp(mappedAddress)) {
     throw new Error("Blocked private IP address");
   }
 
@@ -109,7 +157,7 @@ export async function resolveSafePublicUrl(rawUrl: string): Promise<SafePublicUr
 
   let addresses: Array<{ address: string; family: number }>;
   if (!literalIp && !numericIp) {
-    addresses = await dns.lookup(hostname, { all: true });
+    addresses = await awaitWithSignal(dns.lookup(hostname, { all: true }), signal);
     for (const { address } of addresses) {
       if (isPrivateIp(address)) {
         throw new Error(`Hostname ${hostname} resolves to blocked address ${address}`);
@@ -139,8 +187,9 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
 export async function withSafePublicUrl<T>(
   rawUrl: string,
   operation: (url: URL, dispatcher: Dispatcher) => Promise<T>,
+  options: { signal?: AbortSignal } = {},
 ): Promise<T> {
-  const safe = await resolveSafePublicUrl(rawUrl);
+  const safe = await resolveSafePublicUrl(rawUrl, options.signal);
   const dispatcher = new Agent({
     connect: {
       lookup: (hostname, options, callback) => {

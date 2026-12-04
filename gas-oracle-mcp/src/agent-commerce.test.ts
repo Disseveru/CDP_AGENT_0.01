@@ -7,6 +7,7 @@ import {
   planAgentSpend,
 } from "./agent-commerce.js";
 import type { GetTxStatusResult } from "./gas.js";
+import { EXTRA_PAID_TOOLS } from "./paid-tools-extra.js";
 
 test("parseUsdAmount accepts $ and plain decimals", () => {
   assert.equal(parseUsdAmount("$0.005", "price"), 0.005);
@@ -86,4 +87,20 @@ test("settlement recipient matching reads ERC-20 transfer logs", () => {
     matchSettlementRecipient(tx, { to: payTo, amountAtomic: "2000" }).toMatched,
     false,
   );
+  assert.equal(
+    matchSettlementRecipient(tx, { token: tx.tokenTransfers[0].token }).toMatched,
+    true,
+  );
+  assert.equal(matchSettlementRecipient(tx, { amountAtomic: "1000" }).toMatched, true);
+  assert.equal(matchSettlementRecipient(tx, { amountAtomic: "2000" }).toMatched, false);
+});
+
+test("settlement amount schema rejects unsafe numeric JSON amounts", () => {
+  const tool = EXTRA_PAID_TOOLS.find((entry) => entry.name === "verify_settlement");
+  assert.ok(tool);
+  const amount = tool.zodShape.expectedAmountAtomic;
+  assert.equal(amount.safeParse("1000000000000000001").success, true);
+  assert.equal(amount.safeParse(1_000_000).success, true);
+  assert.equal(amount.safeParse(10_000_000_000_000_001).success, false);
+  assert.equal(amount.safeParse("1000000000000000001.0").success, false);
 });

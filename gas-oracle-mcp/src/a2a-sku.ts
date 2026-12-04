@@ -408,6 +408,7 @@ export async function probeFacilitatorBundle(
                 await res.body?.cancel();
                 return { status: res.status };
               },
+              { signal: controller.signal },
             )
           : await fetchImpl(url, {
               method: "GET",

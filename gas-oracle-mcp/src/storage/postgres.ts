@@ -9,7 +9,10 @@ const EVENT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const INBOX_ID_PATTERN = /^[a-f0-9]{24}$/;
 
 export class PostgresStorage {
-  constructor(private readonly pool: Pool) {}
+  constructor(
+    private readonly pool: Pool,
+    private readonly options: { maxInboxes?: number; ttlMs?: number } = {},
+  ) {}
 
   async init(): Promise<void> {
     await this.pool.query("SELECT 1");
@@ -28,17 +31,39 @@ export class PostgresStorage {
   }
 
   async createInbox(): Promise<{ inboxId: string; secret: string; createdAt: string }> {
-    const inboxId = crypto.randomBytes(12).toString("hex");
-    const secret = crypto.randomBytes(24).toString("hex");
-    const createdAt = new Date().toISOString();
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('agentwire_inbox_create'))");
+      const ttlMs = this.options.ttlMs ?? 30 * 24 * 60 * 60 * 1000;
+      await client.query(
+        "DELETE FROM agentwire_inboxes WHERE created_at < $1",
+        [new Date(Date.now() - ttlMs).toISOString()],
+      );
+      const count = await client.query<{ count: string }>(
+        "SELECT COUNT(*)::text AS count FROM agentwire_inboxes",
+      );
+      const maxInboxes = this.options.maxInboxes ?? 10_000;
+      if (Number(count.rows[0].count) >= maxInboxes) {
+        throw new Error(`Inbox storage quota reached (maximum ${maxInboxes})`);
+      }
 
-    await this.pool.query(
-      `INSERT INTO agentwire_inboxes (inbox_id, secret, created_at)
-       VALUES ($1, $2, $3)`,
-      [inboxId, secret, createdAt],
-    );
-
-    return { inboxId, secret, createdAt };
+      const inboxId = crypto.randomBytes(12).toString("hex");
+      const secret = crypto.randomBytes(24).toString("hex");
+      const createdAt = new Date().toISOString();
+      await client.query(
+        `INSERT INTO agentwire_inboxes (inbox_id, secret, created_at)
+         VALUES ($1, $2, $3)`,
+        [inboxId, secret, createdAt],
+      );
+      await client.query("COMMIT");
+      return { inboxId, secret, createdAt };
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async appendEvent(

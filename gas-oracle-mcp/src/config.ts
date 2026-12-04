@@ -86,6 +86,10 @@ export const CONFIG = {
   storageBackend: resolveStorageBackend(),
   webhookRateLimit: Number(process.env.WEBHOOK_RATE_LIMIT || 120),
   webhookRateWindowSec: Number(process.env.WEBHOOK_RATE_WINDOW_SEC || 60),
+  inboxCreationRateLimit: Number(process.env.INBOX_CREATION_RATE_LIMIT || 60),
+  inboxCreationRateWindowSec: Number(process.env.INBOX_CREATION_RATE_WINDOW_SEC || 60),
+  maxInboxes: Number(process.env.MAX_INBOXES || 10_000),
+  inboxTtlDays: Number(process.env.INBOX_TTL_DAYS || 30),
   captchaRateLimit: Number(process.env.CAPTCHA_RATE_LIMIT || 30),
   captchaRateWindowSec: Number(process.env.CAPTCHA_RATE_WINDOW_SEC || 60),
   prices: {

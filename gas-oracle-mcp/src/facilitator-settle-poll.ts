@@ -124,6 +124,7 @@ export async function pollFacilitatorSettle(
       fetchImpl === fetch
         ? await withSafePublicUrl(url, (safeUrl, dispatcher) =>
             request(safeUrl.toString(), dispatcher),
+            { signal: controller.signal },
           )
         : await request(url);
     const latencyMs = Date.now() - started;
