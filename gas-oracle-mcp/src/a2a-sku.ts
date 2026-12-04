@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { withSafePublicUrl } from "./http-safety.js";
 
 const ADDRESS_RE = /^0x[a-fA-F0-9]{40}$/;
 const USDC_PRICE_RE = /^\$?(0|[1-9]\d*)(\.\d{1,6})?$/;
@@ -142,7 +143,11 @@ export interface DeliveryReceipt {
 }
 
 function receiptSecret(): string {
-  return process.env.RECEIPT_HMAC_SECRET?.trim() || process.env.MCP_API_KEY?.trim() || "dev-receipt-secret";
+  const secret = process.env.RECEIPT_HMAC_SECRET?.trim() || process.env.MCP_API_KEY?.trim();
+  if (!secret) {
+    throw new Error("RECEIPT_HMAC_SECRET is required to issue or verify delivery receipts");
+  }
+  return secret;
 }
 
 function signPayload(canonical: string): string {
@@ -389,17 +394,36 @@ export async function probeFacilitatorBundle(
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
-      const res = await fetchImpl(url, { method: "GET", signal: controller.signal, redirect: "manual" });
+      const response =
+        fetchImpl === fetch
+          ? await withSafePublicUrl(
+              url,
+              async (safeUrl, dispatcher) => {
+                const res = await fetchImpl(safeUrl.toString(), {
+                  method: "GET",
+                  signal: controller.signal,
+                  redirect: "manual",
+                  dispatcher,
+                } as RequestInit & { dispatcher: typeof dispatcher });
+                await res.body?.cancel();
+                return { status: res.status };
+              },
+            )
+          : await fetchImpl(url, {
+              method: "GET",
+              signal: controller.signal,
+              redirect: "manual",
+            });
       clearTimeout(timer);
       const latencyMs = Date.now() - started;
-      const ok = res.status > 0 && res.status < 500;
+      const ok = response.status > 0 && response.status < 500;
       rows.push({
         name,
         url,
         ok,
         latencyMs,
-        status: res.status,
-        error: ok ? undefined : `HTTP ${res.status}`,
+        status: response.status,
+        error: ok ? undefined : `HTTP ${response.status}`,
       });
     } catch (error) {
       rows.push({

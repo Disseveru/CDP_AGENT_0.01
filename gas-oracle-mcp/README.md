@@ -55,7 +55,7 @@ RAILWAY_TOKEN=... npm run railway:provision -- --redeploy
 
 1. Go to [portal.cdp.coinbase.com](https://portal.cdp.coinbase.com) on your phone browser
 2. Create an **API key** → copy **API key ID** + **secret**
-3. Go to **Wallet Secret** → create and copy it
+3. Choose the EVM address that should receive settled USDC
 
 ### 2. Deploy on Railway (free tier works for testing)
 
@@ -64,8 +64,7 @@ RAILWAY_TOKEN=... npm run railway:provision -- --redeploy
 3. Open **Variables** and add:
    - `CDP_API_KEY` (or `CDP_API_KEY_ID`) for the API key ID
    - `CDP_PRIVATE_KEY` (or `CDP_API_KEY_SECRET`) for the API key secret / PEM
-   - `CDP_WALLET_SECRET`
-   - Optional: `PAY_TO_ADDRESS=0x...` to reuse an existing payout wallet and skip CDP wallet creation on boot
+   - `PAY_TO_ADDRESS=0x...` for the explicit production payout address
    - `NETWORK` = `base` (real money, Bazaar-discoverable) or `base-sepolia` (testnet)
    - Facilitator defaults to the CDP endpoint (`https://api.cdp.coinbase.com/platform/v2/x402`) per the [sellers quickstart](https://docs.cdp.coinbase.com/x402/quickstart-for-sellers). Override with `FACILITATOR_URL=https://x402.org/facilitator` for signup-free testnet testing.
 4. **Networking** → **Generate Domain**
@@ -92,7 +91,10 @@ npm run verify:cursor-mcp
 
 Restart Cursor, open **Settings → MCP**, and enable **gas-oracle-mcp**.
 
-If the CDP facilitator fails to initialize on Railway, AgentWire still serves free tools (`ping`, `create_inbox`) over SSE while paid x402 tools remain unavailable until credentials are fixed.
+The MCP transport is public by default so unaffiliated buyer agents can use x402. Set
+`MCP_API_KEY_REQUIRED=1` and `MCP_API_KEY` only for a private deployment.
+If the CDP facilitator fails to initialize, AgentWire still serves free tools
+(`ping`, `create_inbox`) while paid x402 tools remain unavailable until credentials are fixed.
 
 ### 3. Go live on mainnet (real USDC)
 
@@ -117,7 +119,7 @@ Keep `NETWORK=base` in Railway variables and redeploy. After the first paid call
 ```bash
 cd gas-oracle-mcp
 npm install --legacy-peer-deps
-cp .env.example .env   # paste your 3 CDP keys
+cp .env.example .env   # paste CDP API keys and PAY_TO_ADDRESS
 npm start
 npm run smoke-test     # free
 npm run paid-test      # settles real testnet USDC
@@ -127,4 +129,6 @@ Cloud secret managers often inject `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET`; Agen
 
 ## Revenue
 
-Every paid tool call settles USDC to your CDP wallet (`payTo` address printed on boot). On testnet it's fake USDC; on mainnet it's real.
+Every paid tool call settles USDC to the explicit `PAY_TO_ADDRESS` on managed production
+deployments. On testnet it's fake USDC; on mainnet it's real. The repository no longer
+silently substitutes a revenue wallet in production.

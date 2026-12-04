@@ -305,6 +305,39 @@ test("PAY_TO_ADDRESS bypasses malformed CDP keys during wallet initialization", 
   assert.deepEqual(Object.keys(identity), ["address"]);
 });
 
+test("managed production requires an explicit payout address", { concurrency: false }, () => {
+  const script = `
+    process.env.RAILWAY_ENVIRONMENT = "production";
+    delete process.env.PAY_TO_ADDRESS;
+    delete process.env.ALLOW_NEW_CDP_WALLET;
+    const { initializeOracleIdentity } = await import("./src/wallet.ts");
+    try {
+      await initializeOracleIdentity();
+      process.exitCode = 2;
+    } catch (error) {
+      console.log(error instanceof Error ? error.message : String(error));
+    }
+  `;
+
+  const result = spawnSync(
+    process.execPath,
+    ["--import", "tsx", "--input-type=module", "-e", script],
+    {
+      cwd: PROJECT_ROOT,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        RAILWAY_ENVIRONMENT: "production",
+        PAY_TO_ADDRESS: "",
+        ALLOW_NEW_CDP_WALLET: "",
+      },
+    },
+  );
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Production revenue address is not configured/);
+});
+
 test("malformed CDP keys produce no facilitator auth headers", { concurrency: false }, () => {
   const script = `
     process.env.CDP_API_KEY = "broken-key-id";

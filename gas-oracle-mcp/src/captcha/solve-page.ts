@@ -66,16 +66,15 @@ function renderCrossDomainDelegatedPage(
   </style>
 </head>
 <body>
-  <h1>No action needed on your phone</h1>
+  <h1>CAPTCHA target is not supported</h1>
   <p class="meta">Task ${taskId}</p>
   <p class="meta">${pageurl}</p>
   <div class="warn">
-    <p><strong>This CAPTCHA belongs to ${escapeHtml(targetHost)}</strong>, not ${solveHost}.
-    Cloudflare blocks solving it on this page (error 600010).</p>
-    <p>The cloud agent solves it automatically on the real site. You can close this tab.</p>
+    <p><strong>This CAPTCHA belongs to ${escapeHtml(targetHost)}</strong>, not ${solveHost}.</p>
+    <p>AgentWire cannot fulfill cross-domain CAPTCHA challenges from this page.</p>
   </div>
   <div class="ok">
-    <p>Status updates when the agent finishes. Poll <code>/api/v1/captcha/status</code> with your poll token.</p>
+    <p>This task should not be used by buyers. Submit a page hosted on the AgentWire public domain.</p>
   </div>
 </body>
 </html>`;

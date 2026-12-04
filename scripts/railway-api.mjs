@@ -303,11 +303,10 @@ export function summarizeCredential(name, value) {
 }
 
 const REQUIRED_RAILWAY_KEYS = [
-  "MCP_API_KEY",
+  "PAY_TO_ADDRESS",
   "DATABASE_URL",
   "CDP_API_KEY",
   "CDP_PRIVATE_KEY",
-  "CDP_WALLET_SECRET",
   "NETWORK",
 ];
 
@@ -325,6 +324,15 @@ export function evaluateRailwayEnv(vars) {
       level: "warning",
       ok: present,
       detail: present ? "set" : "missing on Railway",
+    });
+  }
+  if (vars.MCP_API_KEY_REQUIRED === "1") {
+    const present = Boolean(vars.MCP_API_KEY?.trim());
+    checks.push({
+      name: "railway_env_mcp_api_key",
+      level: "warning",
+      ok: present,
+      detail: present ? "set for private MCP mode" : "missing while MCP_API_KEY_REQUIRED=1",
     });
   }
   if (vars.STORAGE_BACKEND && vars.STORAGE_BACKEND !== "postgres") {

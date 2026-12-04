@@ -8,6 +8,7 @@ import { CdpClient } from "@coinbase/cdp-sdk";
 import { isAddress } from "viem";
 
 import { CONFIG } from "./config.js";
+import { isManagedProductionDeploy } from "./deploy-env.js";
 
 /** Funded legacy wallet — keep as the sole CDP identity for AgentWire. */
 const CANONICAL_LEGACY_ADDRESS = "0xed7d30e8bc643503f9da261ed8e623bb6ecf6189";
@@ -261,9 +262,15 @@ export interface OracleIdentity {
  * the override is returned directly.
  */
 export async function initializeOracleIdentity(): Promise<OracleIdentity> {
+  if (CONFIG.payToOverride && !isAddress(CONFIG.payToOverride)) {
+    throw new Error(`PAY_TO_ADDRESS is not a valid EVM address: ${CONFIG.payToOverride}`);
+  }
+
   const payTo =
     CONFIG.payToOverride ||
-    (process.env.ALLOW_NEW_CDP_WALLET === "1" ? undefined : CANONICAL_LEGACY_ADDRESS);
+    (!isManagedProductionDeploy() && process.env.ALLOW_NEW_CDP_WALLET !== "1"
+      ? CANONICAL_LEGACY_ADDRESS
+      : undefined);
 
   if (payTo) {
     console.log(`[wallet] Using fixed pay-to address: ${payTo}`);
@@ -273,7 +280,7 @@ export async function initializeOracleIdentity(): Promise<OracleIdentity> {
   const persisted = loadPersistedAddress();
   if (!persisted && process.env.ALLOW_NEW_CDP_WALLET !== "1") {
     throw new Error(
-      `Refusing to create a new AgentWire CDP wallet. Set PAY_TO_ADDRESS=${CANONICAL_LEGACY_ADDRESS}, restore wallet_data.json, or set ALLOW_NEW_CDP_WALLET=1.`,
+      "Production revenue address is not configured. Set PAY_TO_ADDRESS, restore wallet_data.json, or explicitly set ALLOW_NEW_CDP_WALLET=1.",
     );
   }
 

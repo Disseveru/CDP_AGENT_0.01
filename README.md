@@ -137,7 +137,10 @@ cp .env.example .env               # fill in your CDP keys
 npm start                          # builds and runs dist/server.js
 ```
 
-The server prints your **revenue wallet address** (`payTo`) on boot — every paid call settles to that address.
+The server prints your **revenue wallet address** (`payTo`) on boot. Managed production
+deployments require an explicit `PAY_TO_ADDRESS`; local development retains the legacy
+address only as a convenience. Public x402 access is the default; set
+`MCP_API_KEY_REQUIRED=1` for a private MCP deployment.
 
 ### Test it
 

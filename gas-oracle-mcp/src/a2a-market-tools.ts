@@ -205,7 +205,9 @@ export const A2A_MARKET_TOOLS = [
   },
   {
     name: "issue_delivery_receipt",
-    description: `HMAC-SHA256 signed proof that a paid SKU was delivered (content hash). Costs ${CONFIG.prices.issueDeliveryReceipt} USDC per call.`,
+    description:
+      `Issue an HMAC-SHA256 self-attestation over caller-supplied delivery metadata. ` +
+      `This is not payment or delivery proof. Costs ${CONFIG.prices.issueDeliveryReceipt} USDC per call.`,
     price: CONFIG.prices.issueDeliveryReceipt,
     zodShape: {
       sku: z.string(),
@@ -243,7 +245,9 @@ export const A2A_MARKET_TOOLS = [
   },
   {
     name: "verify_delivery_receipt",
-    description: `Verify an AgentWire HMAC delivery receipt. Costs ${CONFIG.prices.verifyDeliveryReceipt} USDC per call.`,
+    description:
+      `Verify an AgentWire HMAC self-attestation. This does not prove x402 settlement. ` +
+      `Costs ${CONFIG.prices.verifyDeliveryReceipt} USDC per call.`,
     price: CONFIG.prices.verifyDeliveryReceipt,
     zodShape: {
       receipt: z.object({

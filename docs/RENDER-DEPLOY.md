@@ -61,7 +61,7 @@ Get these from [portal.cdp.coinbase.com](https://portal.cdp.coinbase.com):
 ```env
 CDP_API_KEY=YOUR_CDP_API_KEY_ID
 CDP_PRIVATE_KEY=YOUR_CDP_PRIVATE_KEY_PEM
-CDP_WALLET_SECRET=YOUR_CDP_WALLET_SECRET
+PAY_TO_ADDRESS=0xYOUR_EXPLICIT_PAYOUT_ADDRESS
 ```
 
 ### Required — Network + storage
@@ -84,18 +84,19 @@ SMTP_PASS=YOUR_16_CHAR_GMAIL_APP_PASSWORD
 
 Gmail app password: [Google App Passwords](https://myaccount.google.com/apppasswords) (requires 2-Step Verification).
 
-### Required — public URL + Cursor MCP auth
+### Required — public URL
 
 After Render gives you a URL like `https://agentwire-xxxx.onrender.com`, add:
 
 ```env
 PUBLIC_URL=https://agentwire-xxxx.onrender.com
-MCP_API_KEY=paste-a-long-random-secret-here
 ```
 
-`MCP_API_KEY` is **required** on Render (the server refuses to start without it). Without it, `/sse` and `/mcp` would be open to the internet.
+Public x402 endpoints are open by default so buyer agents do not need a prior account
+or private API key. For a private deployment, set both `MCP_API_KEY_REQUIRED=1` and
+`MCP_API_KEY`.
 
-Generate a random MCP key on [random.org/strings](https://www.random.org/strings/) (32 chars) or use any long password you save in your notes.
+Generate a random MCP key with your password manager only when private mode is enabled.
 
 ### Optional — CAPTCHA storage (Upstash Redis free tier)
 

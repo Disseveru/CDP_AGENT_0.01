@@ -26,6 +26,17 @@ export function parseSubmitBody(body: unknown): CaptchaSubmitInput {
   return submitBodySchema.parse(body);
 }
 
+export function assertCaptchaFulfillmentSupported(input: CaptchaSubmitInput): void {
+  const targetHost = new URL(input.pageurl).hostname.toLowerCase();
+  const serviceHost = new URL(CONFIG.publicUrl).hostname.toLowerCase();
+  if (targetHost !== serviceHost) {
+    throw new Error(
+      "CAPTCHA fulfillment is supported only when pageurl is hosted on the AgentWire public domain; " +
+        "cross-domain automatic solving is not available.",
+    );
+  }
+}
+
 const FACILITATOR_PARSE_FAILURE =
   /^Facilitator \S+ returned invalid (?:JSON|data)/;
 
@@ -83,6 +94,7 @@ export async function createCaptchaTask(
   input: CaptchaSubmitInput,
   options?: { notify?: boolean; paymentTx?: string },
 ): Promise<CaptchaSubmitResult> {
+  assertCaptchaFulfillmentSupported(input);
   await assertCaptchaStorageReady();
 
   const existing = await findPendingCaptchaByInput(input);

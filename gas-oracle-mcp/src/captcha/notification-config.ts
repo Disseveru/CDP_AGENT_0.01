@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-import { isManagedProductionDeploy, type DeployEnv } from "../deploy-env.js";
-
 /** Twilio REST API base — validated so misconfigured env cannot redirect requests. */
 export const TWILIO_API_BASE_URL = "https://api.twilio.com" as const;
 
@@ -167,7 +165,7 @@ export function parseNotificationSettings(env: EnvSource = process.env): Notific
   const smtpConfigured =
     readEnv(env, "SMTP_USER") !== undefined || readEnv(env, "SMTP_PASS") !== undefined;
   const ntfyConfigured = readEnv(env, "NTFY_TOPIC") !== undefined;
-  const isManagedProduction = isManagedProductionDeploy(env as DeployEnv);
+  const captchaEnabled = readEnv(env, "CAPTCHA_HITL_ENABLED") === "1";
 
   if (twilioConfigured && !operatorSmsRaw) {
     throw new NotificationConfigError("OPERATOR_SMS_NUMBER is required when Twilio is configured", [
@@ -175,9 +173,9 @@ export function parseNotificationSettings(env: EnvSource = process.env): Notific
     ]);
   }
 
-  if (isManagedProduction && !twilioConfigured && !smtpConfigured && !ntfyConfigured) {
+  if (captchaEnabled && !twilioConfigured && !smtpConfigured && !ntfyConfigured) {
     throw new NotificationConfigError(
-      "At least one operator notification channel is required in production",
+      "At least one operator notification channel is required for CAPTCHA HITL",
       [
         "Configure Gmail SMTP (SMTP_USER + SMTP_PASS), ntfy push (NTFY_TOPIC), or Twilio SMS (TWILIO_* + OPERATOR_SMS_NUMBER)",
       ],
@@ -255,9 +253,9 @@ export function parseNotificationSettings(env: EnvSource = process.env): Notific
     push,
   };
 
-  if (isManagedProduction && !hasActionableNotificationChannel(settings)) {
+  if (captchaEnabled && !hasActionableNotificationChannel(settings)) {
     throw new NotificationConfigError(
-      "No operator notification channel can deliver alerts in production",
+      "No operator notification channel can deliver CAPTCHA HITL alerts",
       [
         "Configure a complete channel: SMTP_USER + SMTP_PASS + OPERATOR_EMAIL, NTFY_TOPIC (use NTFY_TOKEN on public servers), or TWILIO_* + OPERATOR_SMS_NUMBER",
       ],

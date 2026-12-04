@@ -3,6 +3,7 @@
  */
 import dns from "node:dns/promises";
 import net from "node:net";
+import { Agent, type Dispatcher } from "undici";
 
 const BLOCKED_HOSTNAMES = new Set([
   "localhost",
@@ -54,14 +55,29 @@ function isPrivateIp(ip: string): boolean {
   }
 
   const lower = ip.toLowerCase();
-  if (lower === "::1" || lower.startsWith("fc") || lower.startsWith("fd") || lower.startsWith("fe80")) {
+  if (
+    lower === "::" ||
+    lower === "::1" ||
+    lower.startsWith("fc") ||
+    lower.startsWith("fd") ||
+    lower.startsWith("fe8") ||
+    lower.startsWith("fe9") ||
+    lower.startsWith("fea") ||
+    lower.startsWith("feb") ||
+    lower.startsWith("ff")
+  ) {
     return true;
   }
   return false;
 }
 
-/** Blocks SSRF to localhost, cloud metadata, and private networks. */
-export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
+interface SafePublicUrl {
+  url: URL;
+  addresses: Array<{ address: string; family: number }>;
+}
+
+/** Resolves a URL once and blocks localhost, cloud metadata, and private networks. */
+export async function resolveSafePublicUrl(rawUrl: string): Promise<SafePublicUrl> {
   let parsed: URL;
   try {
     parsed = new URL(rawUrl);
@@ -76,7 +92,7 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
     throw new Error("URLs with embedded credentials are not allowed");
   }
 
-  const hostname = parsed.hostname.toLowerCase();
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (hostname.endsWith(".localhost") || BLOCKED_HOSTNAMES.has(hostname)) {
     throw new Error("Blocked hostname");
   }
@@ -91,16 +107,58 @@ export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
     throw new Error("Blocked private IP address");
   }
 
+  let addresses: Array<{ address: string; family: number }>;
   if (!literalIp && !numericIp) {
-    const records = await dns.lookup(hostname, { all: true });
-    for (const { address } of records) {
+    addresses = await dns.lookup(hostname, { all: true });
+    for (const { address } of addresses) {
       if (isPrivateIp(address)) {
         throw new Error(`Hostname ${hostname} resolves to blocked address ${address}`);
       }
     }
+  } else {
+    const address = numericIp || hostname;
+    addresses = [{ address, family: net.isIPv4(address) ? 4 : 6 }];
+  }
+  if (addresses.length === 0) {
+    throw new Error(`Hostname ${hostname} did not resolve to an address`);
   }
 
-  return parsed;
+  return { url: parsed, addresses };
+}
+
+/** Blocks SSRF to localhost, cloud metadata, and private networks. */
+export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
+  return (await resolveSafePublicUrl(rawUrl)).url;
+}
+
+/**
+ * Performs an HTTP operation with DNS results pinned to the addresses that
+ * passed the public-network check, preventing DNS rebinding between validation
+ * and connection establishment.
+ */
+export async function withSafePublicUrl<T>(
+  rawUrl: string,
+  operation: (url: URL, dispatcher: Dispatcher) => Promise<T>,
+): Promise<T> {
+  const safe = await resolveSafePublicUrl(rawUrl);
+  const dispatcher = new Agent({
+    connect: {
+      lookup: (hostname, options, callback) => {
+        if (options.all) {
+          callback(null, safe.addresses);
+          return;
+        }
+        const first = safe.addresses[0];
+        callback(null, first.address, first.family);
+      },
+    },
+  });
+
+  try {
+    return await operation(safe.url, dispatcher);
+  } finally {
+    await dispatcher.close();
+  }
 }
 
 const BLOCKED_REQUEST_HEADERS = new Set([
