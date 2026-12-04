@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -69,14 +69,51 @@ test("FileStorage enforces inbox quota and expires stale inboxes", async () => {
     const first = await storage.createInbox();
     await assert.rejects(() => storage.createInbox(), /storage quota reached/i);
 
-    const path = join(dir, `${first.inboxId}.json`);
-    const record = JSON.parse(readFileSync(path, "utf8"));
-    record.createdAt = new Date(Date.now() - 2_000).toISOString();
-    writeFileSync(path, JSON.stringify(record), "utf8");
+    const markerPath = join(dir, `${first.inboxId}.created`);
+    const old = new Date(Date.now() - 2_000);
+    utimesSync(markerPath, old, old);
+    const restored = new FileStorage(dir, { maxInboxes: 1, ttlMs: 1_000 });
+    await restored.init();
 
-    const second = await storage.createInbox();
+    const second = await restored.createInbox();
     assert.notEqual(second.inboxId, first.inboxId);
-    await assert.rejects(() => storage.peekInbox(first.inboxId, first.secret), /Unknown inbox/);
+    await assert.rejects(() => restored.peekInbox(first.inboxId, first.secret), /Unknown inbox/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("expiry cleanup serializes with writes to expired inboxes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "agentwire-prune-race-"));
+  const storage = new FileStorage(dir, { maxInboxes: 1, ttlMs: 1_000 });
+  try {
+    await storage.init();
+    const expired = await storage.createInbox();
+    const markerPath = join(dir, `${expired.inboxId}.created`);
+    const old = new Date(Date.now() - 2_000);
+    utimesSync(markerPath, old, old);
+    const restored = new FileStorage(dir, { maxInboxes: 1, ttlMs: 1_000 });
+    await restored.init();
+
+    await Promise.allSettled([
+      restored.appendEvent(expired.inboxId, {
+        method: "POST",
+        headers: {},
+        query: {},
+        body: { concurrent: true },
+      }),
+      restored.createInbox(),
+    ]);
+
+    await assert.rejects(
+      () => restored.appendEvent(expired.inboxId, {
+        method: "POST",
+        headers: {},
+        query: {},
+        body: { resurrected: true },
+      }),
+      /Unknown inbox/,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
