@@ -95,10 +95,12 @@ async function requestPublicUrl(
   bytes: Buffer;
   truncated: boolean;
 }> {
-  return withSafePublicUrl(rawUrl, async (url, dispatcher) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    try {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  try {
+    return await withSafePublicUrl(
+      rawUrl,
+      async (url, dispatcher) => {
       const res = await fetch(url.toString(), {
         method: "GET",
         redirect: "manual",
@@ -111,6 +113,7 @@ async function requestPublicUrl(
         },
       } as RequestInit & { dispatcher: typeof dispatcher });
       if (res.status >= 300 && res.status < 400) {
+        await res.body?.cancel();
         return {
           url,
           status: res.status,
@@ -129,10 +132,12 @@ async function requestPublicUrl(
         bytes: body.bytes,
         truncated: body.truncated,
       };
-    } finally {
-      clearTimeout(timer);
-    }
-  });
+      },
+      { signal: controller.signal },
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Fetches a public URL and returns agent-readable text plus a content hash. */

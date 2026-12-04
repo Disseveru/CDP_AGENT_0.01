@@ -35,9 +35,15 @@ async function getAdapter(): Promise<StorageAdapter> {
     initPromise = (async () => {
       if (resolveBackend() === "postgres") {
         const { getPool } = await import("./db.js");
-        adapter = new PostgresStorage(getPool());
+        adapter = new PostgresStorage(getPool(), {
+          maxInboxes: CONFIG.maxInboxes,
+          ttlMs: CONFIG.inboxTtlDays * 24 * 60 * 60 * 1000,
+        });
       } else {
-        adapter = new FileStorage(CONFIG.dataDir || defaultDataDir);
+        adapter = new FileStorage(CONFIG.dataDir || defaultDataDir, {
+          maxInboxes: CONFIG.maxInboxes,
+          ttlMs: CONFIG.inboxTtlDays * 24 * 60 * 60 * 1000,
+        });
       }
       await adapter.init();
     })();

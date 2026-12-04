@@ -79,7 +79,7 @@ export function resetRedisClientForTests(): void {
 function shouldUseMemoryFallback(category: string): boolean {
   // Webhooks are core on Render without optional Upstash Redis (see docs/RENDER-DEPLOY.md).
   // CAPTCHA already requires REDIS_URL for task storage; keep fail-closed there.
-  return category === "hook";
+  return category === "hook" || category === "inbox-create";
 }
 
 function handleUnavailableRateLimit(

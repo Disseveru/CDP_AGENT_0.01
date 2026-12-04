@@ -157,7 +157,12 @@ export const EXTRA_PAID_TOOLS: ExtraPaidToolDefinition[] = [
       network: z.string().optional(),
       expectedTo: z.string().optional(),
       expectedToken: z.string().optional(),
-      expectedAmountAtomic: z.union([z.string(), z.number()]).optional(),
+      expectedAmountAtomic: z
+        .union([
+          z.string().regex(/^\d+$/),
+          z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+        ])
+        .optional(),
     },
     jsonSchema: {
       type: "object",
@@ -166,7 +171,12 @@ export const EXTRA_PAID_TOOLS: ExtraPaidToolDefinition[] = [
         network: { type: "string" },
         expectedTo: { type: "string" },
         expectedToken: { type: "string" },
-        expectedAmountAtomic: { type: ["string", "integer"] },
+        expectedAmountAtomic: {
+          oneOf: [
+            { type: "string", pattern: "^\\d+$" },
+            { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+          ],
+        },
       },
       required: ["hash"],
     },
