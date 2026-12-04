@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { resolveCdpCredentials } = require("./index.js");
+const { parseCommandInput, resolveCdpCredentials, resolveNetwork } = require("./index.js");
 
 function withEnv(overrides, run) {
   const previous = new Map();
@@ -64,4 +64,33 @@ test("resolveCdpCredentials keeps canonical variable support", () => {
       assert.equal(credentials.walletSecret, "wallet-secret");
     },
   );
+});
+
+test("send command validates recipient and positive decimal ETH amount", () => {
+  const command = parseCommandInput("send 0x0000000000000000000000000000000000000001 0.25");
+  assert.equal(command.name, "send");
+  assert.equal(command.args[0], "0x0000000000000000000000000000000000000001");
+  assert.equal(command.args[1], 250000000000000000n);
+
+  assert.throws(
+    () => parseCommandInput("send not-an-address 0.25"),
+    /Usage: send <recipient-address> <amount-in-ETH>/,
+  );
+  assert.throws(() => parseCommandInput("send 0x0000000000000000000000000000000000000001 0"), /greater than zero/);
+  assert.throws(
+    () => parseCommandInput("send 0x0000000000000000000000000000000000000001 1e-3"),
+    /positive decimal/,
+  );
+});
+
+test("network selection defaults to Base Sepolia and rejects unsupported networks", () => {
+  withEnv({ NETWORK_ID: undefined }, () => {
+    assert.equal(resolveNetwork(), "base-sepolia");
+  });
+  withEnv({ NETWORK_ID: "base" }, () => {
+    assert.equal(resolveNetwork(), "base");
+  });
+  withEnv({ NETWORK_ID: "base-mainnet" }, () => {
+    assert.throws(() => resolveNetwork(), /Unsupported NETWORK_ID/);
+  });
 });

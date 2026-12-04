@@ -26,12 +26,6 @@ const CAIP2: Record<PaymentNetwork, `eip155:${number}`> = {
   base: "eip155:8453",
 };
 
-/** AgentKit network IDs differ slightly from x402 network names. */
-const AGENTKIT_NETWORK_ID: Record<PaymentNetwork, string> = {
-  "base-sepolia": "base-sepolia",
-  base: "base-mainnet",
-};
-
 /** CDP facilitator (recommended for testnet and mainnet). */
 export const CDP_FACILITATOR_URL = "https://api.cdp.coinbase.com/platform/v2/x402";
 
@@ -77,7 +71,6 @@ function resolveAgentEmailDomain(): string | undefined {
 export const CONFIG = {
   network: NETWORK,
   caip2Network: CAIP2[NETWORK],
-  agentKitNetworkId: AGENTKIT_NETWORK_ID[NETWORK],
   facilitatorUrl,
   usesCdpFacilitator: isCdpFacilitatorUrl(facilitatorUrl),
   port: Number(process.env.PORT || 4021),

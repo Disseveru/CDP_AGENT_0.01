@@ -66,13 +66,13 @@ async function readLimitedText(res: Response, maxBytes: number): Promise<string>
 /** Relays an outbound HTTP request to a public URL on behalf of an agent. */
 export async function relayPost(input: RelayPostInput): Promise<RelayPostResult> {
   const started = Date.now();
-  const parsed = await assertSafePublicUrl(input.url);
   const method = (input.method || "POST").toUpperCase();
 
   if (!ALLOWED_METHODS.has(method)) {
     throw new Error(`Method ${method} is not allowed. Use POST, PUT, or PATCH.`);
   }
 
+  const parsed = await assertSafePublicUrl(input.url);
   const { payload, contentType } = serializeBody(input.body);
   if (payload && Buffer.byteLength(payload, "utf8") > MAX_BODY_BYTES) {
     throw new Error(`Request body exceeds ${MAX_BODY_BYTES} bytes`);

@@ -1,16 +1,10 @@
-/**
- * On-chain identity for AgentWire, managed with Coinbase CDP AgentKit.
- *
- * The server's revenue wallet is a CDP v2 server wallet created (or reloaded)
- * through AgentKit's CdpEvmWalletProvider. Its address is the `payTo` target
- * for every x402 payment this service receives.
- */
+/** On-chain identity used as AgentWire's x402 revenue address. */
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { AgentKit, CdpEvmWalletProvider, walletActionProvider } from "@coinbase/agentkit";
+import { CdpClient } from "@coinbase/cdp-sdk";
 import { isAddress } from "viem";
 
 import { CONFIG } from "./config.js";
@@ -256,17 +250,15 @@ function loadPersistedAddress(): `0x${string}` | undefined {
 }
 
 export interface OracleIdentity {
-  agentKit: AgentKit | null;
   address: string;
 }
 
 /**
- * Initializes AgentKit with a CDP v2 server wallet and returns the revenue
- * address. The address is persisted to wallet_data.json so restarts reuse
- * the same wallet.
+ * Resolves the revenue address. CDP account creation is opt-in; the existing
+ * fixed address remains the default and avoids wallet initialization entirely.
  *
  * If PAY_TO_ADDRESS is set, CDP wallet creation is skipped entirely and
- * `agentKit` is returned as `null`.
+ * the override is returned directly.
  */
 export async function initializeOracleIdentity(): Promise<OracleIdentity> {
   const payTo =
@@ -275,37 +267,29 @@ export async function initializeOracleIdentity(): Promise<OracleIdentity> {
 
   if (payTo) {
     console.log(`[wallet] Using fixed pay-to address: ${payTo}`);
-    return { agentKit: null, address: payTo };
+    return { address: payTo };
   }
 
   const persisted = loadPersistedAddress();
-  if (!persisted) {
+  if (!persisted && process.env.ALLOW_NEW_CDP_WALLET !== "1") {
     throw new Error(
       `Refusing to create a new AgentWire CDP wallet. Set PAY_TO_ADDRESS=${CANONICAL_LEGACY_ADDRESS}, restore wallet_data.json, or set ALLOW_NEW_CDP_WALLET=1.`,
     );
   }
 
-  const credentials = resolveCdpCredentials();
-
-  const walletProvider = await CdpEvmWalletProvider.configureWithWallet({
-    apiKeyId: credentials.apiKeyId,
-    apiKeySecret: credentials.apiKeySecret,
-    walletSecret: credentials.walletSecret,
-    networkId: CONFIG.agentKitNetworkId,
-    address: loadPersistedAddress(),
-  });
-
-  const agentKit = await AgentKit.from({
-    walletProvider,
-    actionProviders: [walletActionProvider()],
-  });
-
-  const address = walletProvider.getAddress();
+  const cdp = new CdpClient(resolveCdpCredentials());
+  const account = persisted
+    ? await cdp.evm.getAccount({ address: persisted })
+    : await cdp.evm.createAccount({
+        name: "AgentWire revenue wallet",
+        idempotencyKey: "agentwire-revenue-wallet",
+      });
+  const address = account.address;
   fs.writeFileSync(WALLET_DATA_PATH, JSON.stringify({ address }, null, 2), {
     encoding: "utf8",
     mode: 0o600,
   });
 
-  console.log(`[wallet] CDP AgentKit wallet ready on ${CONFIG.agentKitNetworkId}: ${address}`);
-  return { agentKit, address };
+  console.log(`[wallet] CDP account ready: ${address}`);
+  return { address };
 }

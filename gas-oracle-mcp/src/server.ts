@@ -5,7 +5,7 @@
  *  1. Inbound webhooks (Stripe, GitHub, humans → agent inbox)
  *  2. Real web fetch (URL → clean text + content hash)
  *
- * Revenue lands in the CDP AgentKit wallet initialized at boot.
+ * Revenue is paid to the configured CDP address initialized at boot.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";

@@ -33,8 +33,7 @@ Paid external capabilities should go through Agentic Market discovery (`https://
 | Module | Entry | Network |
 |---|---|---|
 | AgentWire MCP (production) | `gas-oracle-mcp/` | Base mainnet on Railway/Render |
-| CDP CLI (dev) | `index.js` | Base Sepolia default |
-| DSA searcher (DeFi) | `lib/instadapp/`, `npm run dsa:*` | L2 mainnets |
+| CDP CLI (dev) | `index.js` | Direct CDP EOA CLI; Base Sepolia default |
 
 ### Cloud agent cost control
 
@@ -50,10 +49,7 @@ Paid external capabilities should go through Agentic Market discovery (`https://
 | `CDP_API_KEY` or `CDP_API_KEY_ID` | CDP API key ID |
 | `CDP_PRIVATE_KEY` or `CDP_API_KEY_SECRET` | CDP API key private key (EC PEM; may be injected as a single line) |
 | `CDP_WALLET_SECRET` | CDP wallet secret for v2 account operations |
-| `BASE_PAYMASTER` | Set to `0`/`false` to disable CDP Smart Wallet + Base Paymaster (enabled by default) |
-| `PAYMASTER_URL` | Optional override for the CDP Paymaster & Bundler endpoint |
-| `USE_EOA_WALLET` | Set to `1`/`true` to force the standard CDP server wallet instead of Smart Wallet |
-| `USE_LEGACY_WALLET` | Set to `1`/`true` to enable the legacy CDP wallet mode required by `deploy_token` |
+| `ALLOW_NEW_CDP_WALLET` | Set to `1` only when intentionally creating a new CDP EOA with the root CLI |
 
 Do not use deprecated names like `CDP_API_KEY_NAME` or `CDP_API_PRIVATEKEY`.
 Cloud secret managers may inject the `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET` aliases; the root CLI and AgentWire both accept them.
@@ -122,7 +118,7 @@ This repo also includes the Coinbase [agentic-wallet](https://github.com/coinbas
 
 ### Subprojects
 
-- `gas-oracle-mcp/`: AgentWire MCP, an x402-paid MCP server (TypeScript) that sells webhook inbox relay + real web fetch for autonomous agents (USDC micro-payments via a CDP AgentKit wallet). Install with `npm install --legacy-peer-deps` (plain `npm install` can hang resolving the AgentKit dependency graph). Run with `npm start`, verify with `npm run smoke-test` (free) and `npm run paid-test` (settles real testnet USDC payments via the CDP facilitator; auto-funds a local buyer wallet from the CDP faucet). Uses the same CDP env vars as the root project. Facilitator defaults to `https://api.cdp.coinbase.com/platform/v2/x402` per the CDP sellers quickstart.
+- `gas-oracle-mcp/`: AgentWire MCP, an x402-paid MCP server (TypeScript) that sells webhook inbox relay + real web fetch for autonomous agents. Install with `npm install --legacy-peer-deps`. Run with `npm start`, verify with `npm run smoke-test` (free) and `npm run paid-test` (Base Sepolia only; local buyer wallet funded by the CDP faucet). Uses the same CDP env vars as the root project. Facilitator defaults to `https://api.cdp.coinbase.com/platform/v2/x402` per the CDP sellers quickstart.
 
 ### AgentWire on Render (production)
 
@@ -227,40 +223,12 @@ Railway env vars for operator alerts: `OPERATOR_SMS_NUMBER` (default `+174722418
 
 **Known boot-log issue (2026-06-18):** Railway `CDP_API_KEY` / `CDP_PRIVATE_KEY` contain stray whitespace and fail CDP facilitator auth (401). AgentWire falls back to `https://facilitator.xpay.sh` and stays `ready`, but CDP Bazaar auto-listing needs valid CDP keys. Fix: re-paste the three CDP vars in Railway Variables (single-line PEM with `\\n` for the private key), then redeploy.
 
-- `lib/instadapp/`: Instadapp `dsa-connect` spell casting on supported mainnets (default **Base mainnet**, chain id `8453`). Requires a local signer via `DSA_PRIVATE_KEY`, `PRIVATE_KEY`, `MNEMONIC_PHRASE`, or a legacy `wallet_data.txt` seed. **Base Sepolia (84532) is not supported by dsa-connect.** CLI: `npm run dsa -- accounts|build|recipes|encode|cast`. REPL: `dsa accounts`, `dsa cast '<json>' --build`.
-
-#### DSA + Avocado wallet (flash-loan searcher)
-
-The DSA stack routes execution through the **Instadapp Avocado** gas tank by default (`DSA_USE_AVOCADO=1`). The EOA derived from `DSA_PRIVATE_KEY` controls an Avocado safe; DSA spells are broadcast via `safe.sendTransactions()`.
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `DSA_USE_AVOCADO` | `1` (on) | Set to `0` to use CDP Smart Wallet + Paymaster for DSA gas instead |
-| `DSA_PRIVATE_KEY` / `PRIVATE_KEY` / `MNEMONIC_PHRASE` | — | Local signer for DSA and Avocado safe derivation |
-| `DSA_CHAIN_ID` | `8453` (Base) | Target mainnet (`42161` Arbitrum, `137` Polygon, `10` Optimism also supported) |
-| `AVOCADO_SAFE_ADDRESS` | auto-pick | Override the Avocado safe; otherwise picks the highest USDC gas balance |
-| `DSA_RPC_URL` | network default | Override RPC for the selected chain |
-
-Commands:
-
-| Task | Command |
-|---|---|
-| List DSA accounts | `npm run dsa:accounts` |
-| Build DSA on Avocado safe | `npm run dsa -- build` |
-| Scan L2 arbitrage opportunities | `npm run dsa:scan` |
-| Flash-loan searcher CLI | `npm run dsa:search` (scan, gas, encode/cast-opportunity) |
-| Interactive REPL | `dsa scan`, `dsa gas`, `dsa cast '<json>' --build` |
-
-State persists to `dsa_data.json` (gitignored). The client tracks per-chain `dsaId`, `signerAddress`, and `authorityAddress` (Avocado safe) to prevent stale-id bugs after signer or safe switches.
+The former Instadapp DSA/Avocado flash-loan searcher and legacy smart-wallet integrations were retired because their dependency trees contained unpatched security advisories.
 
 ### Runtime notes
 
-- Wallet state persists to `wallet_data.txt` (gitignored). Delete this file to force a new wallet on the next run.
-- By default the app uses `CdpSmartWalletProvider` with CDP Base Paymaster for sponsored transactions on Base Sepolia. Set `USE_EOA_WALLET=1` to use `CdpEvmWalletProvider` (CDP v2) instead, or `BASE_PAYMASTER=0` to disable paymaster.
-- The paymaster URL is auto-resolved from CDP API credentials, or set `PAYMASTER_URL` to override.
-- Legacy `LegacyCdpWalletProvider` remains available for `deploy_token`; use `USE_LEGACY_WALLET=1` to force this mode.
-- Use `NETWORK_ID=base-mainnet USE_LEGACY_WALLET=1 npm start` to launch an ERC-20 token on Base mainnet with the root CLI.
+- The root CLI stores only a CDP EOA public address in `wallet_data.txt` (gitignored, `0600`). Existing legacy wallet formats require a manual backup and migration; new account creation requires `ALLOW_NEW_CDP_WALLET=1`.
+- The root CLI supports wallet lookup, native ETH transfers, and Base/Ethereum testnet faucet requests. DSA/Avocado, token deployment, minting, and paymaster-sponsored flows are retired.
 - AgentWire answers `/health` as a Railway liveness check immediately after binding; use `/ready` to verify CDP/x402 initialization.
-- Focused AgentKit tools (smart wallet): `mint`, `get_wallet_details`, `native_transfer`.
-- Type `help` at the `Prompt>` REPL for commands, or `exit` to quit.
+- Type `help` at the root CLI `Prompt>` REPL for commands, or `exit` to quit.
 - If wallet initialization fails with `401`/`Unauthorized`, verify CDP API credentials in the Coinbase Developer Platform dashboard.
