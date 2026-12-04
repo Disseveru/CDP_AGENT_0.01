@@ -24,7 +24,6 @@ import type { ClientEvmSigner } from "@x402/evm";
 import {
   createCanonicalLegacyBuyer,
   createLocalEnvBuyer,
-  createMainnetPaymasterBuyer,
   toX402Signer,
 } from "./buyer-wallet.js";
 import { createStreamableMcpTransport } from "./mcp-transport.js";
@@ -36,7 +35,6 @@ const CAIP2_NETWORK = "eip155:8453" as const;
 async function settleHttpCaptchaSubmit(signer: ClientEvmSigner): Promise<void> {
   const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
     schemes: [{ network: CAIP2_NETWORK, client: new ExactEvmScheme(signer) }],
-    autoPayment: true,
   });
 
   console.log(`[settle] Paying POST ${BASE_URL}/api/v1/captcha/submit via CDP facilitator...`);
@@ -65,7 +63,6 @@ async function settleHttpCaptchaSubmit(signer: ClientEvmSigner): Promise<void> {
 async function settleDiscovery(signer: ClientEvmSigner): Promise<void> {
   const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
     schemes: [{ network: CAIP2_NETWORK, client: new ExactEvmScheme(signer) }],
-    autoPayment: true,
   });
 
   console.log(`[settle] Paying GET ${BASE_URL}/ via CDP facilitator...`);
@@ -159,28 +156,18 @@ async function settleAllMcpTools(signer: ClientEvmSigner): Promise<void> {
 
 async function resolveBuyerSigner(): Promise<{ signer: ClientEvmSigner; address: string }> {
   try {
-    const { ownerProvider } = await createMainnetPaymasterBuyer(5_000n);
-    return { signer: toX402Signer(ownerProvider), address: ownerProvider.getAddress() };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!message.includes("Insufficient USDC")) {
-      throw error;
-    }
-    console.warn("[settle] Smart-wallet buyer unfunded; trying local env buyer.");
-    try {
-      const account = createLocalEnvBuyer();
-      const publicClient = createPublicClient({ chain: base, transport: http() });
-      return {
-        signer: toClientEvmSigner(account, publicClient),
-        address: account.address,
-      };
-    } catch (localError) {
-      console.warn(
-        `[settle] Local buyer unavailable (${localError instanceof Error ? localError.message : localError}); trying canonical legacy CDP wallet.`,
-      );
-      const { ownerProvider } = await createCanonicalLegacyBuyer();
-      return { signer: toX402Signer(ownerProvider), address: ownerProvider.getAddress() };
-    }
+    const account = createLocalEnvBuyer();
+    const publicClient = createPublicClient({ chain: base, transport: http() });
+    return {
+      signer: toClientEvmSigner(account, publicClient),
+      address: account.address,
+    };
+  } catch (localError) {
+    console.warn(
+      `[settle] Local buyer unavailable (${localError instanceof Error ? localError.message : localError}); using canonical CDP wallet.`,
+    );
+    const { ownerProvider } = await createCanonicalLegacyBuyer();
+    return { signer: toX402Signer(ownerProvider), address: ownerProvider.address };
   }
 }
 

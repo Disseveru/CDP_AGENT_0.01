@@ -5,10 +5,9 @@ One monorepo, one product family — **AgentWire** sells paid MCP tools to auton
 | Module | Path | Role |
 |---|---|---|
 | **AgentWire MCP** (production) | `gas-oracle-mcp/` | Paid MCP server — primary revenue surface. Deploy on **Railway** (primary) or **Render** (free-tier fallback). |
-| **CDP CLI** (dev wallet) | `index.js` | Interactive Coinbase CDP AgentKit REPL on Base Sepolia for testing wallets, mints, and transfers. |
-| **DSA searcher** (DeFi ops) | `lib/instadapp/` | Instadapp spell casting + Avocado flash-loan arbitrage scanner on L2 mainnets. |
+| **CDP CLI** (dev wallet) | `index.js` | Interactive Coinbase CDP EOA REPL for wallet lookup, native ETH transfers, and testnet faucet requests. |
 
-Both AgentWire and the root CLI share the same CDP credentials. See `AGENTS.md` for agent bootstrap and production URLs.
+AgentWire and the root CLI share the same CDP credentials. Legacy AgentKit, DSA/Avocado, token deployment, and paymaster features were retired because their dependency trees contained unpatched security advisories. See `AGENTS.md` for agent bootstrap and production URLs.
 
 This repo also ships Cursor agent skills for **Agentic Market** (`.agents/skills/agentic-market/`) and **Agentic Wallet** (`.agents/skills/agentic-wallet/`). Every agent session should run `npm run bootstrap:agent` first — it syncs the [Agentic Market skill](https://agentic.market/SKILL.md?source=home_cta&install_id=b803148b-f1b6-453e-9695-278c61145869) and checks Agentic Wallet status via [`awal`](https://www.npmjs.com/package/awal).
 
@@ -50,12 +49,8 @@ Create a `.env` in the project root (gitignored). The root agent and the subproj
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `BASE_PAYMASTER` | `1` (on) | Set to `0`/`false` to disable the CDP Smart Wallet + Base Paymaster path |
-| `USE_EOA_WALLET` | `0` (off) | Set to `1`/`true` to force a standard CDP server wallet instead of a Smart Wallet |
-| `USE_LEGACY_WALLET` | `0` (off) | Set to `1`/`true` for ERC-20 token deployment via `deploy_token` |
-| `PAYMASTER_URL` | auto-resolved | Override the CDP Paymaster & Bundler endpoint |
-| `NETWORK_ID` | `base-sepolia` | Use `base-mainnet` for production |
-| `RPC_URL` | network default | Override the public Base RPC |
+| `NETWORK_ID` | `base-sepolia` | Select `base-sepolia`, `base`, `ethereum-sepolia`, or `ethereum` |
+| `ALLOW_NEW_CDP_WALLET` | unset | Set to `1` only when intentionally creating a new CDP EOA |
 
 ### Optional (`gas-oracle-mcp/`)
 
@@ -96,60 +91,25 @@ npm start
 # or: node index.js
 ```
 
-You'll get an interactive `Prompt>` REPL. Type `help` for commands or `exit` to quit.
+You'll get an interactive `Prompt>` REPL. It reuses the saved CDP EOA address in `wallet_data.txt`; legacy wallet files must be backed up and migrated manually. A new account is created only when `ALLOW_NEW_CDP_WALLET=1` is set. Type `help` for commands or `exit` to quit.
 
 Example commands:
 
 ```text
 wallet
-mint 0xYourNftContract 0xDestinationAddress
-send 0xRecipient 0.001
-deploy-token "Meme Point" POINT 1000000000
+send 0xRecipientAddress 0.001
+faucet
 ```
 
-By default it boots a **CDP Smart Wallet** with the **Base Paymaster** for sponsored (gasless) transactions on Base Sepolia. To use a regular CDP v2 EOA wallet instead:
-
-```bash
-USE_EOA_WALLET=1 npm start
-# or
-BASE_PAYMASTER=0 npm start
-```
-
-The wallet is persisted to `wallet_data.txt` (gitignored, `0600` permissions). Delete it to force a brand-new wallet on the next run.
-
-Available tools depend on the wallet mode:
-
-- **Smart Wallet** (default): `mint`, `get_wallet_details`, `native_transfer`
-- **CDP v2 EOA**: `mint`, `get_wallet_details`, `request_faucet_funds`
-- **Legacy** (`USE_LEGACY_WALLET=1`): `deploy_token`, `mint`, `get_wallet_details`
-
-To launch an ERC-20 meme token on Base mainnet, fund the wallet first and run:
-
-```bash
-NETWORK_ID=base-mainnet USE_LEGACY_WALLET=1 npm start
-# then at Prompt>:
-deploy-token "Meme Point" POINT 1000000000
-```
+The CLI stores only the public address in `wallet_data.txt` with `0600` permissions. It transfers native ETH only; `faucet` is limited to Base Sepolia and Ethereum Sepolia. Transactions use the selected network and require explicit commands.
 
 If wallet init fails with `401`/`Unauthorized`, double-check your CDP credentials in the CDP Dashboard.
 
 ---
 
-## Instadapp DSA + Avocado flash-loan searcher
+## Retired wallet integrations
 
-Spell casting via `dsa-connect` on Base, Arbitrum, Polygon, and Optimism mainnets. Execution defaults to the **Avocado wallet SDK** gas tank (`DSA_USE_AVOCADO=1`); set `DSA_USE_AVOCADO=0` to fund DSA gas via CDP Smart Wallet + Paymaster instead.
-
-```bash
-# Signer: DSA_PRIVATE_KEY, PRIVATE_KEY, or MNEMONIC_PHRASE
-npm run dsa:accounts          # list DSA accounts for the Avocado authority
-npm run dsa -- build            # build a DSA on the Avocado safe
-npm run dsa:scan                # scan L2 pools for arbitrage opportunities
-npm run dsa:search              # flash-loan searcher (scan, gas, encode/cast-opportunity)
-```
-
-In the REPL: `dsa accounts`, `dsa scan`, `dsa gas`, `dsa cast '<json>' --build`.
-
-State persists to `dsa_data.json` (gitignored). See `AGENTS.md` for env vars (`DSA_CHAIN_ID`, `AVOCADO_SAFE_ADDRESS`, `DSA_RPC_URL`).
+The former Instadapp DSA/Avocado flash-loan searcher, smart-wallet paymaster flow, token deployment, and mint tools are no longer included. Their dependencies had unresolved advisories and relied on incompatible legacy wallet SDKs.
 
 ---
 
@@ -172,7 +132,7 @@ Sells webhook inbox relay, web fetch, link extraction, and outbound HTTP relay t
 
 ```bash
 cd gas-oracle-mcp
-npm install --legacy-peer-deps     # plain `npm install` may hang on the AgentKit dep graph
+npm install --legacy-peer-deps
 cp .env.example .env               # fill in your CDP keys
 npm start                          # builds and runs dist/server.js
 ```
@@ -183,8 +143,7 @@ The server prints your **revenue wallet address** (`payTo`) on boot — every pa
 
 ```bash
 npm run smoke-test     # no payment; verifies tool listing + x402 challenge + Bazaar metadata
-npm run paid-test      # full E2E: auto-funds a local buyer wallet via the CDP USDC faucet
-                       # and settles two real testnet USDC payments
+npm run paid-test      # full E2E on Base Sepolia using a local buyer and CDP USDC faucet
 ```
 
 ### Go live on mainnet

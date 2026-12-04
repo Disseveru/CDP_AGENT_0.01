@@ -19,7 +19,6 @@ import type { ClientEvmSigner } from "@x402/evm";
 import {
   createCanonicalLegacyBuyer,
   createLocalEnvBuyer,
-  createMainnetPaymasterBuyer,
   toX402Signer,
 } from "./buyer-wallet.js";
 
@@ -100,22 +99,15 @@ async function submitCaptchaDevBypass(
 
 async function resolveBuyerSigner(): Promise<ClientEvmSigner> {
   try {
-    const { ownerProvider } = await createMainnetPaymasterBuyer(5_000n);
+    const account = createLocalEnvBuyer();
+    const publicClient = createPublicClient({ chain: base, transport: http() });
+    return toClientEvmSigner(account, publicClient);
+  } catch (localError) {
+    console.error(
+      `[hitl-captcha] Local buyer unavailable (${localError instanceof Error ? localError.message : localError}); using canonical CDP wallet.`,
+    );
+    const { ownerProvider } = await createCanonicalLegacyBuyer();
     return toX402Signer(ownerProvider);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (!message.includes("Insufficient USDC")) {
-      throw error;
-    }
-    console.error("[hitl-captcha] Smart-wallet buyer unfunded; trying local env buyer.");
-    try {
-      const account = createLocalEnvBuyer();
-      const publicClient = createPublicClient({ chain: base, transport: http() });
-      return toClientEvmSigner(account, publicClient);
-    } catch {
-      const { ownerProvider } = await createCanonicalLegacyBuyer();
-      return toX402Signer(ownerProvider);
-    }
   }
 }
 
@@ -126,7 +118,6 @@ async function submitCaptchaPaid(
   const signer = await resolveBuyerSigner();
   const fetchWithPayment = wrapFetchWithPaymentFromConfig(fetch, {
     schemes: [{ network: CAIP2_NETWORK, client: new ExactEvmScheme(signer) }],
-    autoPayment: true,
   });
 
   console.error(`[hitl-captcha] Paying POST ${baseUrl}/api/v1/captcha/submit via x402...`);

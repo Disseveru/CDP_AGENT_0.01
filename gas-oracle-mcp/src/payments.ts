@@ -11,7 +11,7 @@
  * The CDP Facilitator uses that field to associate the settlement with the
  * resource and index it in the Bazaar automatically.
  */
-import { createFacilitatorConfig, facilitator as defaultCdpFacilitator } from "@coinbase/x402";
+import { generateJwt } from "@coinbase/cdp-sdk/auth";
 import {
   HTTPFacilitatorClient,
   x402HTTPResourceServer,
@@ -171,15 +171,10 @@ export const SERVICE_CARD_OUTPUT_EXAMPLE = {
 } as const;
 
 /**
- * Builds the CDP facilitator config from the official @coinbase/x402 package,
- * matching the CDP sellers quickstart "Running on Mainnet" section.
+ * Builds CDP facilitator JWT headers directly with the supported CDP SDK.
  */
 export function createCdpFacilitatorConfig(): FacilitatorConfig {
   const credentials = resolveCdpApiCredentials();
-  if (credentials) {
-    return createFacilitatorConfig(credentials.apiKeyId, credentials.apiKeySecret);
-  }
-
   if (CONFIG.usesCdpFacilitator) {
     const diagnostics = diagnoseCdpApiCredentials();
     if (diagnostics.issue === "missing_api_key_id") {
@@ -204,7 +199,42 @@ export function createCdpFacilitatorConfig(): FacilitatorConfig {
     }
   }
 
-  return defaultCdpFacilitator;
+  const facilitatorUrl = new URL(CONFIG.facilitatorUrl);
+  const route = facilitatorUrl.pathname.replace(/\/$/, "");
+  const authorization = async (method: string, endpoint: string): Promise<string> => {
+    if (!credentials) {
+      return "";
+    }
+
+    const jwt = await generateJwt({
+      apiKeyId: credentials.apiKeyId,
+      apiKeySecret: credentials.apiKeySecret,
+      requestMethod: method,
+      requestHost: facilitatorUrl.host,
+      requestPath: `${route}/${endpoint}`,
+    });
+    return `Bearer ${jwt}`;
+  };
+
+  return {
+    url: CONFIG.facilitatorUrl,
+    createAuthHeaders: async () => {
+      const [verify, settle, supported] = await Promise.all([
+        authorization("POST", "verify"),
+        authorization("POST", "settle"),
+        authorization("GET", "supported"),
+      ]);
+      const headers: {
+        verify: Record<string, string>;
+        settle: Record<string, string>;
+        supported: Record<string, string>;
+      } = { verify: {}, settle: {}, supported: {} };
+      if (verify) headers.verify.Authorization = verify;
+      if (settle) headers.settle.Authorization = settle;
+      if (supported) headers.supported.Authorization = supported;
+      return headers;
+    },
+  };
 }
 
 /** Creates the facilitator client for verify/settle operations. */

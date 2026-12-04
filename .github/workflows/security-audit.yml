@@ -1,9 +1,4 @@
-# npm dependency audit — root CLI + AgentWire MCP.
-# Fail only on critical findings. High/moderate from deep agentkit/web3 trees are
-# reported but do not block merge (breaking upgrades require a dedicated PR).
-#
-# Use `npm install` (not `npm ci`) so package.json overrides can resolve without
-# requiring a lockfile rewrite on every transitive pin.
+# npm dependency audit — root CLI + AgentWire MCP. Fail on any advisory.
 name: Security audit
 
 on:
@@ -13,6 +8,9 @@ on:
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   audit:
@@ -26,22 +24,13 @@ jobs:
           node-version: "22"
           cache: npm
 
-      - name: Audit root dependencies (critical)
+      - name: Audit root dependencies
         run: |
           npm install --no-fund --no-audit
-          npm audit --audit-level=critical
+          npm audit --audit-level=low
 
-      - name: Report root high/moderate (non-blocking)
-        continue-on-error: true
-        run: npm audit --audit-level=high || true
-
-      - name: Audit AgentWire dependencies (critical)
+      - name: Audit AgentWire dependencies
         working-directory: gas-oracle-mcp
         run: |
           npm install --legacy-peer-deps --no-fund --no-audit
-          npm audit --audit-level=critical
-
-      - name: Report AgentWire high/moderate (non-blocking)
-        working-directory: gas-oracle-mcp
-        continue-on-error: true
-        run: npm audit --audit-level=high || true
+          npm audit --audit-level=low

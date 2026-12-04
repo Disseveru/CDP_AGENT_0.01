@@ -1,7 +1,7 @@
 {
-  "name": "cdp-agentkit-cli",
+  "name": "cdp-agentwire-cli",
   "version": "1.0.0",
-  "description": "Coinbase CDP AgentKit CLI on Base Sepolia",
+  "description": "Coinbase CDP EOA CLI and AgentWire operations",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
@@ -12,14 +12,6 @@
     "skills:sync:agentic-market": "node scripts/sync-agentic-market-skill.mjs",
     "bootstrap:agent": "node scripts/bootstrap-agent.mjs",
     "postinstall": "node scripts/sync-agentic-market-skill.mjs",
-    "dsa": "node scripts/dsa-cast.js",
-    "dsa:search": "node scripts/dsa-searcher.js",
-    "dsa:scan": "node scripts/dsa-searcher.js scan",
-    "dsa:accounts": "node scripts/dsa-cast.js accounts",
-    "dsa:build-chains": "node scripts/dsa-cast.js build-chains",
-    "dsa:recipes": "node scripts/dsa-cast.js recipes",
-    "dsa:deploy-flash": "node scripts/deploy-flash-contracts.js",
-    "dsa:build-avocado-batch": "node scripts/build-avocado-arbitrage-batch.js",
     "setup:cursor-mcp": "node scripts/setup-cursor-mcp.mjs",
     "verify:cursor-mcp": "node scripts/verify-cursor-mcp.mjs",
     "railway:diagnose": "node scripts/railway-diagnose.mjs",
@@ -52,7 +44,7 @@
     "repo:consolidate-prs": "node scripts/consolidate-open-prs.mjs",
     "repo:cleanup-branches": "node scripts/cleanup-stale-branches.mjs",
     "repo:health-report": "node scripts/repo-health-report.mjs",
-    "test": "node --test index.test.js lib/cdp/wallet-policy.test.js lib/instadapp/spells.test.js lib/instadapp/client.test.js lib/instadapp/flashloan.test.js lib/instadapp/spellBuilder.test.js lib/instadapp/avocadoWallet.test.js scripts/sync-agentic-market-skill.test.mjs scripts/render-provision-notifications.test.mjs scripts/render-provision.test.mjs scripts/railway-staged-fix.test.mjs scripts/railway-init.test.mjs scripts/github-sync-secrets.test.mjs scripts/render-sync-env.test.mjs scripts/render-fix-cdp.test.mjs scripts/repo-health-report.test.mjs"
+    "test": "node --test index.test.js lib/cdp/wallet-policy.test.js scripts/sync-agentic-market-skill.test.mjs scripts/render-provision-notifications.test.mjs scripts/render-provision.test.mjs scripts/railway-staged-fix.test.mjs scripts/railway-init.test.mjs scripts/github-sync-secrets.test.mjs scripts/render-sync-env.test.mjs scripts/render-fix-cdp.test.mjs scripts/repo-health-report.test.mjs"
   },
   "repository": {
     "type": "git",
@@ -69,14 +61,10 @@
   },
   "homepage": "https://github.com/Disseveru/CDP_AGENT_0.01#readme",
   "dependencies": {
-    "@coinbase/agentkit": "^0.10.4",
-    "@coinbase/agentkit-langchain": "^0.3.0",
-    "@instadapp/avocado": "^0.4.5",
-    "@langchain/core": "^1.1.48",
+    "@coinbase/cdp-sdk": "^1.64.0",
+    "@solana/kit": "^8.6.0",
     "dotenv": "^17.4.2",
-    "dsa-connect": "^0.7.52",
-    "ethers": "^5.7.2",
-    "web3": "^1.10.4"
+    "viem": "^2.52.2"
   },
   "overrides": {
     "@privy-io/server-auth": "^1.32.5",
@@ -101,8 +89,5 @@
     "tmp": "^0.2.7",
     "tough-cookie": "^4.1.4",
     "uuid": "^11.1.1"
-  },
-  "devDependencies": {
-    "solc": "^0.8.26"
   }
 }

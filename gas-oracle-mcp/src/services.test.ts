@@ -39,10 +39,10 @@ test("extractLinks parses anchor tags from HTML", async () => {
     });
 
   try {
-    const result = await extractLinks({ url: "https://example.com/page", sameOrigin: true, limit: 10 });
+    const result = await extractLinks({ url: "https://93.184.216.34/page", sameOrigin: true, limit: 10 });
     assert.equal(result.title, "Test");
     assert.equal(result.links.length, 1);
-    assert.equal(result.links[0].href, "https://example.com/local");
+    assert.equal(result.links[0].href, "https://93.184.216.34/local");
     assert.equal(result.links[0].text, "Local");
   } finally {
     globalThis.fetch = originalFetch;
@@ -51,7 +51,7 @@ test("extractLinks parses anchor tags from HTML", async () => {
 
 test("relayPost rejects unsupported methods", async () => {
   await assert.rejects(
-    () => relayPost({ url: "https://example.com", method: "DELETE" as "POST" }),
+    () => relayPost({ url: "https://93.184.216.34", method: "DELETE" as "POST" }),
     /not allowed/,
   );
 });
@@ -69,7 +69,7 @@ test("relayPost serializes JSON bodies", async () => {
 
   try {
     const result = await relayPost({
-      url: "https://example.com/hook",
+      url: "https://93.184.216.34/hook",
       body: { agent: "wire" },
     });
     assert.equal(JSON.parse(seenBody).agent, "wire");

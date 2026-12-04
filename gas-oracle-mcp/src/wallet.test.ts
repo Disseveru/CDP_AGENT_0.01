@@ -241,6 +241,35 @@ test("createCdpFacilitatorConfig uses the sellers quickstart facilitator URL", {
   assert.equal(result.stdout.trim().split("\n").at(-1), "https://api.cdp.coinbase.com/platform/v2/x402");
 });
 
+test("createCdpFacilitatorConfig signs each CDP facilitator route", { concurrency: false }, async () => {
+  const { pkcs8Pem } = generatePrivateKeys();
+  const previous = new Map<string, string | undefined>();
+  const values: Record<string, string | undefined> = {
+    CDP_API_KEY: "test-key-id",
+    CDP_PRIVATE_KEY: pkcs8Pem,
+    CDP_API_KEY_ID: undefined,
+    CDP_API_KEY_SECRET: undefined,
+  };
+  for (const [key, value] of Object.entries(values)) {
+    previous.set(key, process.env[key]);
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+
+  try {
+    const { createCdpFacilitatorConfig } = await import("./payments.js");
+    const headers = await createCdpFacilitatorConfig().createAuthHeaders?.();
+    assert.match(headers?.verify?.Authorization || "", /^Bearer /);
+    assert.match(headers?.settle?.Authorization || "", /^Bearer /);
+    assert.match(headers?.supported?.Authorization || "", /^Bearer /);
+  } finally {
+    for (const [key, value] of previous.entries()) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
 test("PAY_TO_ADDRESS bypasses malformed CDP keys during wallet initialization", { concurrency: false }, () => {
   const script = `
     process.env.PAY_TO_ADDRESS = ${JSON.stringify(FIXED_PAY_TO_ADDRESS)};
@@ -270,11 +299,10 @@ test("PAY_TO_ADDRESS bypasses malformed CDP keys during wallet initialization", 
 
   const identity = JSON.parse(result.stdout.trim().split("\n").at(-1) || "{}") as {
     address?: string;
-    agentKit?: unknown;
   };
 
   assert.equal(identity.address, FIXED_PAY_TO_ADDRESS);
-  assert.equal(identity.agentKit, null);
+  assert.deepEqual(Object.keys(identity), ["address"]);
 });
 
 test("malformed CDP keys produce no facilitator auth headers", { concurrency: false }, () => {

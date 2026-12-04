@@ -8,6 +8,16 @@ import {
   listSupportedChains,
   parseChainId,
 } from "./gas-oracle.js";
+import { installMockRpcFetch } from "./test-utils/mock-rpc.js";
+
+async function withMockRpc(run: () => Promise<void>): Promise<void> {
+  const restore = installMockRpcFetch();
+  try {
+    await run();
+  } finally {
+    restore();
+  }
+}
 
 test("listSupportedChains includes base and ethereum", () => {
   const chains = listSupportedChains();
@@ -28,32 +38,37 @@ test("parseChainId accepts known chains", () => {
 });
 
 test("getGasOracle returns structured fees for base", async () => {
-  const result = await getGasOracle("base");
-  assert.equal(result.chain, "base");
-  assert.equal(result.chainId, 8453);
-  assert.ok(Number(result.gasPriceGwei) >= 0);
-  assert.ok(Number(result.eip1559.standard.maxFeeGwei) > 0);
-  assert.ok(result.estimates.nativeTransfer.gasLimit === "21000");
-  assert.ok(typeof result.nativeUsdPrice === "number");
-  assert.ok(result.blockNumber);
-  assert.ok(result.timestamp);
+  await withMockRpc(async () => {
+    const result = await getGasOracle("base");
+    assert.equal(result.chain, "base");
+    assert.equal(result.chainId, 8453);
+    assert.ok(Number(result.gasPriceGwei) >= 0);
+    assert.ok(Number(result.eip1559.standard.maxFeeGwei) > 0);
+    assert.ok(result.estimates.nativeTransfer.gasLimit === "21000");
+    assert.ok(typeof result.nativeUsdPrice === "number");
+    assert.ok(result.blockNumber);
+    assert.ok(result.timestamp);
+  });
 });
 
 test("getGasOracle uses cache on second call", async () => {
-  const first = await getGasOracle("base");
-  const second = await getGasOracle("base");
-  assert.equal(second.cached, true);
-  assert.equal(first.blockNumber, second.blockNumber);
+  await withMockRpc(async () => {
+    const first = await getGasOracle("base");
+    const second = await getGasOracle("base");
+    assert.equal(second.cached, true);
+    assert.equal(first.blockNumber, second.blockNumber);
+  });
 });
 
 test("getGasOracleBatch returns multiple chains", async () => {
-  const { results, errors } = await getGasOracleBatch(["base", "optimism"]);
-  assert.ok(results.length >= 1);
-  for (const r of results) {
-    assert.ok(["base", "optimism"].includes(r.chain));
-  }
-  // errors may be empty or contain failed chains; just ensure shape
-  assert.equal(typeof errors, "object");
+  await withMockRpc(async () => {
+    const { results, errors } = await getGasOracleBatch(["base", "optimism"]);
+    assert.equal(results.length, 2);
+    for (const r of results) {
+      assert.ok(["base", "optimism"].includes(r.chain));
+    }
+    assert.deepEqual(errors, {});
+  });
 });
 
 test("estimateTxCost validates gasLimit", async () => {
@@ -65,8 +80,10 @@ test("estimateTxCost validates gasLimit", async () => {
 });
 
 test("estimateTxCost returns cost for custom limit", async () => {
-  const result = await estimateTxCost({ chain: "base", gasLimit: 100_000 });
-  assert.equal(result.chain, "base");
-  assert.equal(result.gasLimit, "100000");
-  assert.ok(Number(result.costUsd) >= 0);
+  await withMockRpc(async () => {
+    const result = await estimateTxCost({ chain: "base", gasLimit: 100_000 });
+    assert.equal(result.chain, "base");
+    assert.equal(result.gasLimit, "100000");
+    assert.ok(Number(result.costUsd) >= 0);
+  });
 });
