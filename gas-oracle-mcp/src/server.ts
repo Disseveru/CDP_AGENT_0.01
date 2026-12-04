@@ -135,7 +135,7 @@ const TOOL_DEFINITIONS: PaidToolDefinition[] = [
     zodShape: {
       url: z.string().url().describe("Public http(s) URL to fetch"),
       headers: z
-        .record(z.string())
+        .record(z.string(), z.string())
         .optional()
         .describe('Optional request headers, e.g. {"Accept-Language":"en-US"}'),
     },
@@ -228,7 +228,7 @@ const TOOL_DEFINITIONS: PaidToolDefinition[] = [
       url: z.string().url().describe("Public http(s) URL to call"),
       method: z.enum(["POST", "PUT", "PATCH"]).optional().describe("HTTP method (default POST)"),
       headers: z
-        .record(z.string())
+        .record(z.string(), z.string())
         .optional()
         .describe('Optional request headers, e.g. {"Authorization":"Bearer ..."}'),
       body: z.unknown().optional().describe("JSON object or string request body"),

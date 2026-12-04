@@ -30,14 +30,15 @@
     "@x402/extensions": "^2.14.0",
     "@x402/fetch": "^2.14.0",
     "@x402/mcp": "^2.14.0",
+    "@solana/kit": "^8.6.0",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "graphql": "^16.11.0",
     "ioredis": "^5.8.1",
-    "nodemailer": "^9.0.1",
+    "nodemailer": "^10.6.3",
     "pg": "^8.16.3",
     "viem": "^2.52.2",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
