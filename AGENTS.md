@@ -91,11 +91,11 @@ Scheduled and on-demand automation lives in `.github/workflows/` — no Cursor a
 | `ci.yml` | push / PR | Unit tests + AgentWire build |
 | `production-health.yml` | daily 08:00 UTC | Full health report on Railway; opens issue on failure |
 | `security-audit.yml` | weekly + push/PR | `npm audit --audit-level=high` |
-| `codeql.yml` | weekly + push/PR | Static analysis for JS/TS |
 | `repo-maintenance.yml` | weekly Sunday | Close orphaned PRs, delete stale `cursor/*` branches |
 | `close-orphaned-prs.yml` | on push to main | Close PRs whose head branch was deleted |
 
 Manual runs: `gh workflow run production-health.yml` (or any workflow name) from GitHub → Actions.
+Code scanning uses GitHub's repository default setup; do not add an advanced CodeQL workflow while default setup is enabled.
 
 **Disable** the Cursor **Find bugs** automation when using GitHub workflows — it duplicates work and consumes Cursor usage.
 
