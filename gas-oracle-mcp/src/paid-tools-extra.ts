@@ -148,16 +148,26 @@ export const EXTRA_PAID_TOOLS: ExtraPaidToolDefinition[] = [
   },
   {
     name: "verify_settlement",
-    description: `Confirm a settlement hash landed and optional payTo match. Costs ${CONFIG.prices.verifySettlement} USDC per call.`,
+    description:
+      `Confirm a transaction succeeded and optionally match its recipient, token, and atomic amount ` +
+      `in native transaction or ERC-20 transfer data. Costs ${CONFIG.prices.verifySettlement} USDC per call.`,
     price: CONFIG.prices.verifySettlement,
     zodShape: {
       hash: z.string(),
       network: z.string().optional(),
       expectedTo: z.string().optional(),
+      expectedToken: z.string().optional(),
+      expectedAmountAtomic: z.union([z.string(), z.number()]).optional(),
     },
     jsonSchema: {
       type: "object",
-      properties: { hash: { type: "string" }, network: { type: "string" }, expectedTo: { type: "string" } },
+      properties: {
+        hash: { type: "string" },
+        network: { type: "string" },
+        expectedTo: { type: "string" },
+        expectedToken: { type: "string" },
+        expectedAmountAtomic: { type: ["string", "integer"] },
+      },
       required: ["hash"],
     },
     example: {
@@ -169,6 +179,11 @@ export const EXTRA_PAID_TOOLS: ExtraPaidToolDefinition[] = [
         hash: String(args.hash),
         network: args.network as string | undefined,
         expectedTo: args.expectedTo as string | undefined,
+        expectedToken: args.expectedToken as string | undefined,
+        expectedAmountAtomic:
+          args.expectedAmountAtomic === undefined
+            ? undefined
+            : String(args.expectedAmountAtomic),
       }),
   },
   {

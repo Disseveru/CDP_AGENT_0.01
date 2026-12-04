@@ -155,9 +155,19 @@ async function main() {
 
   console.log("");
   console.log("Render variables (format only, values hidden):");
-  for (const key of ["NETWORK", "STORAGE_BACKEND", "FACILITATOR_URL", "PUBLIC_URL", "MCP_API_KEY"]) {
+  for (const key of [
+    "NETWORK",
+    "STORAGE_BACKEND",
+    "FACILITATOR_URL",
+    "PUBLIC_URL",
+    "MCP_API_KEY_REQUIRED",
+    "MCP_API_KEY",
+  ]) {
     if (key === "MCP_API_KEY") {
-      console.log(`MCP_API_KEY: ${vars.MCP_API_KEY ? "set" : "MISSING (required on Render)"}`);
+      const required = vars.MCP_API_KEY_REQUIRED === "1";
+      console.log(
+        `MCP_API_KEY: ${vars.MCP_API_KEY ? "set" : required ? "MISSING (required in private mode)" : "unset (public x402)"}`,
+      );
       continue;
     }
     console.log(`${key}: ${vars[key] || "(unset)"}`);

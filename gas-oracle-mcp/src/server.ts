@@ -24,8 +24,8 @@ import type { NextFunction, Request, Response } from "express";
 import { z } from "zod";
 
 import { CONFIG } from "./config.js";
-import { isManagedProductionDeploy } from "./deploy-env.js";
 import {
+  assertCaptchaFulfillmentSupported,
   completeCaptchaTask,
   createCaptchaTask,
   getCaptchaStatus,
@@ -47,6 +47,8 @@ import { relayPost } from "./relay.js";
 import { appendEvent, inboxExists, initializeStorage, removeInboxEventsByIds, getStorageHealth } from "./store.js";
 import { allowRateLimitedRequest, allowWebhookRequest, getRedisHealth, isRedisEnabled } from "./redis.js";
 import { runMigrations } from "./migrate.js";
+import { EXTRA_PAID_TOOLS } from "./paid-tools-extra.js";
+import { isMcpRequestAuthorized } from "./mcp-auth.js";
 import {
   buildAccepts,
   buildDiscoveryExtension,
@@ -294,14 +296,34 @@ const TOOL_DEFINITIONS: PaidToolDefinition[] = [
       }
       // Validate only — task creation, operator alert, and polling run after x402
       // settlement succeeds (see request_human_captcha_bypass wrapper below).
-      return parseSubmitBody({
+      const input = parseSubmitBody({
         sitekey: String(args.sitekey),
         pageurl: String(args.pageurl),
         captcha_type: args.captcha_type,
       });
+      assertCaptchaFulfillmentSupported(input);
+      return input;
     },
   },
+  ...(EXTRA_PAID_TOOLS as PaidToolDefinition[]),
 ];
+
+function isToolConfigured(definition: PaidToolDefinition): boolean {
+  if (definition.name === "request_human_captcha_bypass") {
+    return isCaptchaStorageConfigured();
+  }
+  if (
+    definition.name === "issue_delivery_receipt" ||
+    definition.name === "verify_delivery_receipt"
+  ) {
+    return Boolean(
+      process.env.RECEIPT_HMAC_SECRET?.trim() || process.env.MCP_API_KEY?.trim(),
+    );
+  }
+  return true;
+}
+
+const CONFIGURED_TOOL_DEFINITIONS = TOOL_DEFINITIONS.filter(isToolConfigured);
 
 interface PreparedTool {
   definition: PaidToolDefinition;
@@ -323,7 +345,7 @@ async function prepareTools(
   payTo: string,
 ): Promise<PreparedTool[]> {
   return Promise.all(
-    TOOL_DEFINITIONS.map(async (definition) => ({
+    CONFIGURED_TOOL_DEFINITIONS.map(async (definition) => ({
       definition,
       accepts: await buildAccepts(resourceServer, payTo, definition.price),
       extensions: buildDiscoveryExtension({
@@ -405,17 +427,31 @@ function buildServiceCard(state: RuntimeState): Record<string, unknown> {
     endpoint: `${CONFIG.publicUrl}/mcp`,
     sseEndpoint: `${CONFIG.publicUrl}/sse`,
     webhooks: `${CONFIG.publicUrl}/hooks/{inboxId}`,
-    captchaEndpoint: {
-      url: `${CONFIG.publicUrl}/api/v1/captcha/submit`,
-      method: "POST",
-      price: CONFIG.prices.captchaBypass,
-      description: `Human CAPTCHA solving: reCAPTCHA, hCaptcha, Turnstile. Costs ${CONFIG.prices.captchaBypass} USDC per solve.`,
-      supportedTypes: ["recaptcha", "hcaptcha", "turnstile"],
-      example: {
-        request: { sitekey: "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI", pageurl: "https://example.com", captcha_type: "recaptcha" },
-        response: { task_id: "uuid", status: "pending", solve_url: `${CONFIG.publicUrl}/solve/uuid` }
-      }
-    },
+    ...(isCaptchaStorageConfigured()
+      ? {
+          captchaEndpoint: {
+            url: `${CONFIG.publicUrl}/api/v1/captcha/submit`,
+            method: "POST",
+            price: CONFIG.prices.captchaBypass,
+            description:
+              `Human CAPTCHA solving for pages hosted on the AgentWire public domain. ` +
+              `Costs ${CONFIG.prices.captchaBypass} USDC per solve.`,
+            supportedTypes: ["recaptcha", "hcaptcha", "turnstile"],
+            example: {
+              request: {
+                sitekey: "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI",
+                pageurl: `${CONFIG.publicUrl}/login`,
+                captcha_type: "recaptcha",
+              },
+              response: {
+                task_id: "uuid",
+                status: "pending",
+                solve_url: `${CONFIG.publicUrl}/solve/uuid`,
+              },
+            },
+          },
+        }
+      : {}),
     paymentNetwork: CONFIG.caip2Network,
     facilitator: CONFIG.facilitatorUrl,
     payTo: state.identity?.address,
@@ -582,6 +618,7 @@ async function handleCaptchaSubmitRequest(
   let input;
   try {
     input = parseSubmitBody(req.body);
+    assertCaptchaFulfillmentSupported(input);
   } catch (error) {
     res.status(400).json({
       error: "invalid_request",
@@ -1032,7 +1069,7 @@ function buildMcpServer(state: RuntimeState): McpServer {
 
   const paidTools = isReady(state)
     ? state.tools.map((t) => ({ name: t.definition.name, price: t.definition.price }))
-    : TOOL_DEFINITIONS.map((t) => ({ name: t.name, price: t.price }));
+    : CONFIGURED_TOOL_DEFINITIONS.map((t) => ({ name: t.name, price: t.price }));
 
   mcpServer.tool("ping", "Free health check. Returns service status and pricing.", {}, async () => {
     const [storage, redis] = await Promise.all([getStorageHealth(), getRedisHealth()]);
@@ -1063,17 +1100,12 @@ function buildMcpServer(state: RuntimeState): McpServer {
 const sseTransports = new Map<string, SSEServerTransport>();
 
 function isAuthorizedMcpRequest(req: Request): boolean {
-  if (!CONFIG.mcpApiKey) {
-    return !isManagedProductionDeploy();
-  }
-
-  const authorization = req.get("authorization");
-  const bearer = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
-  const apiKey = req.get("x-api-key");
-
-  if (bearer && safeCompareSecret(bearer, CONFIG.mcpApiKey)) return true;
-  if (apiKey && safeCompareSecret(apiKey, CONFIG.mcpApiKey)) return true;
-  return false;
+  return isMcpRequestAuthorized({
+    required: CONFIG.mcpApiKeyRequired,
+    configuredKey: CONFIG.mcpApiKey,
+    authorization: req.get("authorization"),
+    apiKey: req.get("x-api-key"),
+  });
 }
 
 function readPaymentHeader(req: Request): string | undefined {
@@ -1424,7 +1456,10 @@ async function main(): Promise<void> {
     console.log(`[boot] CAPTCHA solve:    ${CONFIG.publicUrl}/solve/{task_id}`);
     console.log(`[boot] SMS consent page: ${CONFIG.publicUrl}/operator-sms-consent`);
     if (CONFIG.mcpApiKey) {
-      console.log("[boot] MCP API key auth enabled for /mcp, /sse, and /messages");
+      console.log(
+        `[boot] MCP API key auth ${CONFIG.mcpApiKeyRequired ? "required" : "optional"} ` +
+          "for /mcp, /sse, and /messages",
+      );
     }
     void initializeRuntime(state).then(() => {
       if (isMcpOperational(state)) {

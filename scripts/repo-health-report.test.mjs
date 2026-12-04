@@ -31,9 +31,9 @@ test("evaluateReadyEndpoint requires payments", () => {
   assert.equal(evaluateReadyEndpoint(200, { status: "ready", paymentsAvailable: false }).ok, false);
 });
 
-test("evaluateSseWithoutAuth rejects open MCP", () => {
+test("evaluateSseWithoutAuth accepts public x402 and private MCP modes", () => {
   assert.equal(evaluateSseWithoutAuth(401).ok, true);
-  assert.equal(evaluateSseWithoutAuth(200).ok, false);
+  assert.equal(evaluateSseWithoutAuth(200).ok, true);
 });
 
 test("evaluateSseWithAuth accepts 200", () => {
@@ -43,8 +43,13 @@ test("evaluateSseWithAuth accepts 200", () => {
 
 test("evaluateRenderEnv flags missing secrets", () => {
   const checks = evaluateRenderEnv({ PUBLIC_URL: "https://example.com" });
-  assert.ok(checks.some((c) => c.name === "render_env_mcp_api_key" && !c.ok));
+  assert.ok(!checks.some((c) => c.name === "render_env_mcp_api_key"));
   assert.ok(checks.some((c) => c.name === "render_env_database_url" && !c.ok));
+  const privateChecks = evaluateRenderEnv({
+    PUBLIC_URL: "https://example.com",
+    MCP_API_KEY_REQUIRED: "1",
+  });
+  assert.ok(privateChecks.some((c) => c.name === "render_env_mcp_api_key" && !c.ok));
 });
 
 test("summarizeReport fails on critical checks only by default", () => {

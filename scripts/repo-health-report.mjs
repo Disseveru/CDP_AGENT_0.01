@@ -74,14 +74,17 @@ export function evaluateSseWithoutAuth(status) {
       detail: "SSE request failed",
     };
   }
-  const ok = status === 401 || status === 403;
+  const ok = status === 200 || status === 401 || status === 403;
   return {
     name: "mcp_auth_required",
     level: "critical",
     ok,
-    detail: ok
-      ? `HTTP ${status} (auth required — good)`
-      : `HTTP ${status} — MCP endpoint is open without auth`,
+    detail:
+      status === 200
+        ? "HTTP 200 (public x402 access)"
+        : ok
+          ? `HTTP ${status} (private deployment)`
+          : `HTTP ${status} — MCP access check failed`,
   };
 }
 
@@ -105,11 +108,10 @@ export function evaluateSseWithAuth(status) {
 }
 
 const REQUIRED_RENDER_KEYS = [
-  "MCP_API_KEY",
+  "PAY_TO_ADDRESS",
   "DATABASE_URL",
   "CDP_API_KEY",
   "CDP_PRIVATE_KEY",
-  "CDP_WALLET_SECRET",
   "PUBLIC_URL",
 ];
 
@@ -119,6 +121,7 @@ const REQUIRED_RENDER_KEYS = [
  */
 export function evaluateRenderEnv(vars) {
   const checks = [];
+  const privateMode = vars.MCP_API_KEY_REQUIRED === "1";
   for (const key of REQUIRED_RENDER_KEYS) {
     const present = Boolean(vars[key]?.trim());
     checks.push({
@@ -126,6 +129,15 @@ export function evaluateRenderEnv(vars) {
       level: "warning",
       ok: present,
       detail: present ? "set" : "missing on Render",
+    });
+  }
+  if (privateMode) {
+    const present = Boolean(vars.MCP_API_KEY?.trim());
+    checks.push({
+      name: "render_env_mcp_api_key",
+      level: "warning",
+      ok: present,
+      detail: present ? "set for private MCP mode" : "missing while MCP_API_KEY_REQUIRED=1",
     });
   }
   if (vars.STORAGE_BACKEND && vars.STORAGE_BACKEND !== "postgres") {

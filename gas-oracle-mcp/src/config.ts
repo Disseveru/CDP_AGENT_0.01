@@ -1,7 +1,6 @@
 import { config as loadEnv } from "dotenv";
 
 import { parseNotificationSettings } from "./captcha/notification-config.js";
-import { isManagedProductionDeploy } from "./deploy-env.js";
 
 loadEnv();
 
@@ -15,9 +14,10 @@ if (NETWORK !== "base-sepolia" && NETWORK !== "base") {
 
 /** Optional shared secret for Cursor IDE SSE connections (/sse, /messages). */
 const mcpApiKey = process.env.MCP_API_KEY?.trim() || undefined;
+const mcpApiKeyRequired = process.env.MCP_API_KEY_REQUIRED === "1";
 
-if (isManagedProductionDeploy() && !mcpApiKey) {
-  throw new Error("MCP_API_KEY is required on managed production deployments (Railway, Render)");
+if (mcpApiKeyRequired && !mcpApiKey) {
+  throw new Error("MCP_API_KEY is required when MCP_API_KEY_REQUIRED=1");
 }
 
 /** CAIP-2 chain identifiers used by the x402 v2 protocol. */
@@ -78,6 +78,7 @@ export const CONFIG = {
   /** Absolute POST target for Cursor SSE clients (Railway-safe). */
   sseMessagesEndpoint: `${resolvePublicBaseUrl()}/messages`,
   mcpApiKey,
+  mcpApiKeyRequired,
   payToOverride: process.env.PAY_TO_ADDRESS,
   databaseUrl: process.env.DATABASE_URL?.trim() || undefined,
   redisUrl: process.env.REDIS_URL?.trim() || undefined,

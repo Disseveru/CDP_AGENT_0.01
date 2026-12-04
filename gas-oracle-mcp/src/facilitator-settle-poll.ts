@@ -2,6 +2,7 @@
  * Paid SKU: interpret a facilitator /settle or /verify poll body.
  * Does not mutate payments.ts. Fetch is injectable so tests never hit live rails.
  */
+import { withSafePublicUrl } from "./http-safety.js";
 
 export interface SettlePollInput {
   facilitatorUrl: string;
@@ -105,29 +106,42 @@ export async function pollFacilitatorSettle(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(url, {
-      method: input.payload === undefined ? "GET" : "POST",
-      headers: input.payload === undefined ? undefined : { "content-type": "application/json" },
-      body: input.payload === undefined ? undefined : JSON.stringify(input.payload),
-      signal: controller.signal,
-      redirect: "manual",
-    });
+    const request = async (target: string, dispatcher?: unknown) => {
+      const res = await fetchImpl(target, {
+        method: input.payload === undefined ? "GET" : "POST",
+        headers: input.payload === undefined ? undefined : { "content-type": "application/json" },
+        body: input.payload === undefined ? undefined : JSON.stringify(input.payload),
+        signal: controller.signal,
+        redirect: "manual",
+        ...(dispatcher ? { dispatcher } : {}),
+      });
+      return {
+        status: res.status,
+        text: await res.text(),
+      };
+    };
+    const result =
+      fetchImpl === fetch
+        ? await withSafePublicUrl(url, (safeUrl, dispatcher) =>
+            request(safeUrl.toString(), dispatcher),
+          )
+        : await request(url);
     const latencyMs = Date.now() - started;
     let parsedBody: unknown = null;
-    const text = await res.text();
+    const text = result.text;
     try {
       parsedBody = text ? JSON.parse(text) : null;
     } catch {
       parsedBody = text;
     }
-    const state = extractSettleState(parsedBody, res.status);
+    const state = extractSettleState(parsedBody, result.status);
     return {
       facilitatorUrl: url,
-      ok: res.status > 0 && res.status < 500,
+      ok: result.status > 0 && result.status < 500,
       settled: state.settled,
       pending: state.pending,
       txHash: state.txHash,
-      status: res.status,
+      status: result.status,
       latencyMs,
       reason: state.reason,
       polledAt: new Date().toISOString(),

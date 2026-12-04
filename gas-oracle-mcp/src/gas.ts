@@ -6,6 +6,7 @@
  */
 import {
   createPublicClient,
+  decodeEventLog,
   formatEther,
   formatGwei,
   formatUnits,
@@ -324,8 +325,26 @@ export interface GetTxStatusResult {
   effectiveGasPriceWei: string | null;
   effectiveGasPriceGwei: string | null;
   transactionIndex: number | null;
+  tokenTransfers: Array<{
+    token: string;
+    from: string;
+    to: string;
+    value: string;
+  }>;
   fetchedInMs: number;
 }
+
+const ERC20_TRANSFER_EVENT_ABI = [
+  {
+    type: "event",
+    name: "Transfer",
+    inputs: [
+      { name: "from", type: "address", indexed: true },
+      { name: "to", type: "address", indexed: true },
+      { name: "value", type: "uint256", indexed: false },
+    ],
+  },
+] as const;
 
 /** Transaction receipt / pending status for a hash on a supported network. */
 export async function getTxStatus(input: GetTxStatusInput): Promise<GetTxStatusResult> {
@@ -357,6 +376,7 @@ export async function getTxStatus(input: GetTxStatusInput): Promise<GetTxStatusR
       effectiveGasPriceWei: null,
       effectiveGasPriceGwei: null,
       transactionIndex: null,
+      tokenTransfers: [],
       fetchedInMs: Date.now() - started,
     };
   }
@@ -378,11 +398,34 @@ export async function getTxStatus(input: GetTxStatusInput): Promise<GetTxStatusR
       effectiveGasPriceWei: null,
       effectiveGasPriceGwei: null,
       transactionIndex: null,
+      tokenTransfers: [],
       fetchedInMs: Date.now() - started,
     };
   }
 
   const effectiveGasPrice = receipt.effectiveGasPrice;
+  const tokenTransfers: GetTxStatusResult["tokenTransfers"] = [];
+  for (const log of receipt.logs) {
+    try {
+      const decoded = decodeEventLog({
+        abi: ERC20_TRANSFER_EVENT_ABI,
+        data: log.data,
+        topics: log.topics,
+        strict: true,
+      });
+      if (decoded.eventName === "Transfer") {
+        tokenTransfers.push({
+          token: log.address,
+          from: decoded.args.from,
+          to: decoded.args.to,
+          value: decoded.args.value.toString(),
+        });
+      }
+    } catch {
+      // Non-ERC-20 logs are expected in settlement transactions.
+    }
+  }
+
   return {
     timestamp: new Date().toISOString(),
     network,
@@ -399,6 +442,7 @@ export async function getTxStatus(input: GetTxStatusInput): Promise<GetTxStatusR
     effectiveGasPriceWei: effectiveGasPrice?.toString() ?? null,
     effectiveGasPriceGwei: effectiveGasPrice ? formatGwei(effectiveGasPrice) : null,
     transactionIndex: receipt.transactionIndex,
+    tokenTransfers,
     fetchedInMs: Date.now() - started,
   };
 }

@@ -6,7 +6,7 @@
  */
 import crypto from "node:crypto";
 
-import { assertSafePublicUrl, sanitizeRequestHeaders } from "./http-safety.js";
+import { sanitizeRequestHeaders, withSafePublicUrl } from "./http-safety.js";
 
 const MAX_BYTES = 2 * 1024 * 1024;
 const TIMEOUT_MS = 20_000;
@@ -84,44 +84,81 @@ export interface FetchUrlResult {
   fetchedInMs: number;
 }
 
-/** Fetches a public URL and returns agent-readable text plus a content hash. */
-export async function fetchUrl(input: FetchUrlInput): Promise<FetchUrlResult> {
-  const started = Date.now();
-  let current = await assertSafePublicUrl(input.url);
-  const extraHeaders = sanitizeRequestHeaders(input.headers);
-
-  let res: Response | null = null;
-  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+async function requestPublicUrl(
+  rawUrl: string,
+  headers: Record<string, string>,
+): Promise<{
+  url: URL;
+  status: number;
+  contentType: string | null;
+  location: string | null;
+  bytes: Buffer;
+  truncated: boolean;
+}> {
+  return withSafePublicUrl(rawUrl, async (url, dispatcher) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      res = await fetch(current.toString(), {
+      const res = await fetch(url.toString(), {
         method: "GET",
         redirect: "manual",
         signal: controller.signal,
+        dispatcher,
         headers: {
           "User-Agent": "AgentWire/1.0 (x402 MCP; +https://x402.org)",
           Accept: "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.8",
-          ...extraHeaders,
+          ...headers,
         },
-      });
+      } as RequestInit & { dispatcher: typeof dispatcher });
+      if (res.status >= 300 && res.status < 400) {
+        return {
+          url,
+          status: res.status,
+          contentType: res.headers.get("content-type"),
+          location: res.headers.get("location"),
+          bytes: Buffer.from(""),
+          truncated: false,
+        };
+      }
+      const body = await readResponseBody(res);
+      return {
+        url,
+        status: res.status,
+        contentType: res.headers.get("content-type"),
+        location: null,
+        bytes: body.bytes,
+        truncated: body.truncated,
+      };
     } finally {
       clearTimeout(timer);
     }
+  });
+}
 
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get("location");
-      if (!location) break;
-      current = await assertSafePublicUrl(new URL(location, current).toString());
+/** Fetches a public URL and returns agent-readable text plus a content hash. */
+export async function fetchUrl(input: FetchUrlInput): Promise<FetchUrlResult> {
+  const started = Date.now();
+  let current = new URL(input.url);
+  const extraHeaders = sanitizeRequestHeaders(input.headers);
+
+  let result: Awaited<ReturnType<typeof requestPublicUrl>> | null = null;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const response = await requestPublicUrl(current.toString(), extraHeaders);
+    if (response.status >= 300 && response.status < 400) {
+      if (!response.location) {
+        result = response;
+        break;
+      }
+      current = new URL(response.location, response.url);
       continue;
     }
+    result = response;
     break;
   }
 
-  if (!res) throw new Error("Fetch failed without a response");
+  if (!result) throw new Error(`Fetch exceeded ${MAX_REDIRECTS} redirects`);
 
-  const contentType = res.headers.get("content-type");
-  const { bytes, truncated } = await readResponseBody(res);
+  const { bytes, truncated, contentType, status } = result;
   const contentSha256 = crypto.createHash("sha256").update(bytes).digest("hex");
 
   let title: string | null = null;
@@ -153,7 +190,7 @@ export async function fetchUrl(input: FetchUrlInput): Promise<FetchUrlResult> {
     timestamp: new Date().toISOString(),
     url: input.url,
     finalUrl: current.toString(),
-    status: res.status,
+    status,
     contentType,
     contentSha256,
     title,
@@ -174,47 +211,34 @@ export async function fetchRawContent(input: FetchUrlInput): Promise<{
   fetchedInMs: number;
 }> {
   const started = Date.now();
-  let current = await assertSafePublicUrl(input.url);
+  let current = new URL(input.url);
   const extraHeaders = sanitizeRequestHeaders(input.headers);
 
-  let res: Response | null = null;
+  let result: Awaited<ReturnType<typeof requestPublicUrl>> | null = null;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    try {
-      res = await fetch(current.toString(), {
-        method: "GET",
-        redirect: "manual",
-        signal: controller.signal,
-        headers: {
-          "User-Agent": "AgentWire/1.0 (x402 MCP; +https://x402.org)",
-          Accept: "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.8",
-          ...extraHeaders,
-        },
-      });
-    } finally {
-      clearTimeout(timer);
-    }
-
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get("location");
-      if (!location) break;
-      current = await assertSafePublicUrl(new URL(location, current).toString());
+    const response = await requestPublicUrl(current.toString(), extraHeaders);
+    if (response.status >= 300 && response.status < 400) {
+      if (!response.location) {
+        result = response;
+        break;
+      }
+      current = new URL(response.location, response.url);
       continue;
     }
+    result = response;
     break;
   }
 
-  if (!res) throw new Error("Fetch failed without a response");
+  if (!result) throw new Error(`Fetch exceeded ${MAX_REDIRECTS} redirects`);
 
-  const contentType = res.headers.get("content-type");
-  const { bytes } = await readResponseBody(res);
+  const contentType = result.contentType;
+  const { bytes } = result;
   const charset = contentType?.match(/charset=([^;]+)/i)?.[1]?.trim() ?? "utf-8";
 
   return {
     url: input.url,
     finalUrl: current.toString(),
-    status: res.status,
+    status: result.status,
     contentType,
     raw: bytes.toString(charset as BufferEncoding),
     fetchedInMs: Date.now() - started,

@@ -9,6 +9,13 @@ test("assertSafePublicUrl rejects private IPv4 literals", async () => {
   await assert.rejects(() => assertSafePublicUrl("http://192.168.1.1/"), /Blocked private IP/);
 });
 
+test("assertSafePublicUrl rejects local and multicast IPv6 literals", async () => {
+  await assert.rejects(() => assertSafePublicUrl("http://[::1]/"), /Blocked private IP/);
+  await assert.rejects(() => assertSafePublicUrl("http://[::]/"), /Blocked private IP/);
+  await assert.rejects(() => assertSafePublicUrl("http://[fe80::1]/"), /Blocked private IP/);
+  await assert.rejects(() => assertSafePublicUrl("http://[ff02::1]/"), /Blocked private IP/);
+});
+
 test("assertSafePublicUrl rejects metadata hostnames", async () => {
   await assert.rejects(
     () => assertSafePublicUrl("http://metadata.google.internal/"),

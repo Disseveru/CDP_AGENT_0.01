@@ -3,7 +3,7 @@
  *
  * Supports POST/PUT/PATCH with SSRF protection matching fetch_url.
  */
-import { assertSafePublicUrl, sanitizeRequestHeaders } from "./http-safety.js";
+import { sanitizeRequestHeaders, withSafePublicUrl } from "./http-safety.js";
 
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_RESPONSE_BYTES = 512 * 1024;
@@ -72,36 +72,41 @@ export async function relayPost(input: RelayPostInput): Promise<RelayPostResult>
     throw new Error(`Method ${method} is not allowed. Use POST, PUT, or PATCH.`);
   }
 
-  const parsed = await assertSafePublicUrl(input.url);
   const { payload, contentType } = serializeBody(input.body);
   if (payload && Buffer.byteLength(payload, "utf8") > MAX_BODY_BYTES) {
     throw new Error(`Request body exceeds ${MAX_BODY_BYTES} bytes`);
   }
 
   const extraHeaders = sanitizeRequestHeaders(input.headers);
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const upstream = await withSafePublicUrl(input.url, async (parsed, dispatcher) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const res = await fetch(parsed.toString(), {
+        method,
+        redirect: "manual",
+        signal: controller.signal,
+        dispatcher,
+        headers: {
+          "User-Agent": "AgentWire/1.0 (x402 MCP; +https://x402.org)",
+          Accept: "application/json,text/plain,*/*;q=0.8",
+          ...(contentType ? { "Content-Type": contentType } : {}),
+          ...extraHeaders,
+        },
+        body: payload,
+      } as RequestInit & { dispatcher: typeof dispatcher });
+      return {
+        status: res.status,
+        contentType: res.headers.get("content-type"),
+        text: await readLimitedText(res, MAX_RESPONSE_BYTES),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 
-  let res: Response;
-  try {
-    res = await fetch(parsed.toString(), {
-      method,
-      redirect: "manual",
-      signal: controller.signal,
-      headers: {
-        "User-Agent": "AgentWire/1.0 (x402 MCP; +https://x402.org)",
-        Accept: "application/json,text/plain,*/*;q=0.8",
-        ...(contentType ? { "Content-Type": contentType } : {}),
-        ...extraHeaders,
-      },
-      body: payload,
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-
-  const responseContentType = res.headers.get("content-type");
-  const responseText = await readLimitedText(res, MAX_RESPONSE_BYTES);
+  const responseContentType = upstream.contentType;
+  const responseText = upstream.text;
 
   let responseBody: unknown = responseText;
   if (responseContentType?.includes("application/json")) {
@@ -116,7 +121,7 @@ export async function relayPost(input: RelayPostInput): Promise<RelayPostResult>
     timestamp: new Date().toISOString(),
     url: input.url,
     method,
-    status: res.status,
+    status: upstream.status,
     contentType: responseContentType,
     responseBody,
     responseText: typeof responseBody === "string" ? responseBody : null,

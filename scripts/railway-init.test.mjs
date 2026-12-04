@@ -6,9 +6,18 @@ import { computeRailwayInitUpdates } from "./railway-init.mjs";
 
 test("evaluateRailwayEnv flags missing secrets", () => {
   const checks = evaluateRailwayEnv({ NETWORK: "base", DATABASE_URL: "postgres://x" });
-  assert.ok(checks.some((c) => c.name === "railway_env_mcp_api_key" && !c.ok));
+  assert.ok(!checks.some((c) => c.name === "railway_env_mcp_api_key"));
   assert.ok(checks.some((c) => c.name === "railway_env_cdp_api_key" && !c.ok));
+  assert.ok(checks.some((c) => c.name === "railway_env_pay_to_address" && !c.ok));
   assert.ok(checks.some((c) => c.name === "railway_env_redis_url" && !c.ok));
+  const privateChecks = evaluateRailwayEnv({
+    NETWORK: "base",
+    DATABASE_URL: "postgres://x",
+    MCP_API_KEY_REQUIRED: "1",
+  });
+  assert.ok(
+    privateChecks.some((c) => c.name === "railway_env_mcp_api_key" && !c.ok),
+  );
 });
 
 test("computeRailwayInitUpdates generates MCP key when absent", () => {

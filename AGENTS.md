@@ -127,7 +127,7 @@ This repo also includes the Coinbase [agentic-wallet](https://github.com/coinbas
 | Public URL | `https://cdp-agent-0-01.onrender.com` (or your Render service URL) |
 | Network | **Base mainnet** (`NETWORK=base`, chain `eip155:8453`) |
 | Health / ready | `/health`, `/ready` |
-| MCP endpoint | `{PUBLIC_URL}/mcp` and `{PUBLIC_URL}/sse` (requires `MCP_API_KEY` on Render) |
+| MCP endpoint | `{PUBLIC_URL}/mcp` and `{PUBLIC_URL}/sse` (public by default; `MCP_API_KEY_REQUIRED=1` enables private mode) |
 
 **Render API access from cloud agents:** `RENDER_API_KEY` (injected in Cursor secrets) supports listing services, reading env var names, setting env vars, and triggering deploys.
 
@@ -203,7 +203,10 @@ npm run verify:cursor-mcp
 RAILWAY_TOKEN=... npm run railway:diagnose
 ```
 
-After setup: restart Cursor → **Settings → MCP** → enable **gas-oracle-mcp**. Expect tools: `create_inbox`, `drain_inbox`, `peek_inbox`, `inbox_stats`, `fetch_url`, `extract_links`, `relay_post`, `request_human_captcha_bypass`, `ping`.
+After setup: restart Cursor → **Settings → MCP** → enable **gas-oracle-mcp**. Core tools:
+`create_inbox`, `drain_inbox`, `peek_inbox`, `inbox_stats`, `fetch_url`,
+`extract_links`, `relay_post`, and `ping`. `request_human_captcha_bypass` is advertised
+only when `CAPTCHA_HITL_ENABLED=1` and Redis are configured.
 
 **Human-in-the-loop CAPTCHA** (same Railway host):
 

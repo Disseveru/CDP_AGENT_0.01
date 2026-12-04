@@ -23,12 +23,14 @@ function dedupKey(input: CaptchaSubmitInput): string {
 }
 
 export function isCaptchaStorageConfigured(): boolean {
-  return isRedisEnabled();
+  return process.env.CAPTCHA_HITL_ENABLED === "1" && isRedisEnabled();
 }
 
 export async function assertCaptchaStorageReady(): Promise<void> {
   if (!isRedisEnabled()) {
-    throw new Error("CAPTCHA storage unavailable: set REDIS_URL on Railway");
+    throw new Error(
+      "CAPTCHA HITL is disabled or storage is unavailable: set CAPTCHA_HITL_ENABLED=1 and REDIS_URL",
+    );
   }
   const redis = getRedis();
   if (!redis) {

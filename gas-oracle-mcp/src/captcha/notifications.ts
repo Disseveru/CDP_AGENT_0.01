@@ -55,9 +55,8 @@ export function buildSmsBody(alert: OperatorAlert): string {
       /* keep default */
     }
     return (
-      `CAPTCHA Alert: Agent task ${safe.taskId} needs ${targetHost}. ` +
-      `No phone action — the cloud agent solves it on ${targetHost} automatically. ` +
-      `Ignore solve links on this domain (Cloudflare error 600010).`
+      `CAPTCHA Alert: Agent task ${safe.taskId} targets ${targetHost}, which AgentWire cannot solve ` +
+      "from its cross-domain service page. No automatic fulfillment is available."
     );
   }
   return `⚠️ CAPTCHA Alert: Agent task ${safe.taskId} is waiting. Solve here: ${safe.solveUrl}`;

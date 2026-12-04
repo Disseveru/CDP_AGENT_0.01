@@ -14,11 +14,13 @@ import {
 import { renderSolvePage } from "./solve-page.js";
 import { isCaptchaStorageConfigured } from "./store.js";
 import {
+  assertCaptchaFulfillmentSupported,
   captchaWidgetScript,
   shouldPreserveCaptchaTaskAfterSettlementError,
   shouldPreserveHandlerResultAfterMcpSettlementFailure,
   submitBodySchema,
 } from "./tasks.js";
+import { CONFIG } from "../config.js";
 import { FacilitatorResponseError } from "@x402/core/types";
 import { safeCompareSecret } from "./tokens.js";
 import { isCaptchaDevBypassAuthorized, resolveCaptchaDevBypassKey } from "./dev-bypass.js";
@@ -156,9 +158,13 @@ test("parseNotificationSettings validates ntfy push configuration", () => {
   assert.equal(settings.push.token, "tk_secret");
 });
 
-test("parseNotificationSettings requires a channel in production", () => {
+test("parseNotificationSettings requires a channel when CAPTCHA HITL is enabled", () => {
   assert.throws(
-    () => parseNotificationSettings({ RAILWAY_ENVIRONMENT: "production" }),
+    () =>
+      parseNotificationSettings({
+        RAILWAY_ENVIRONMENT: "production",
+        CAPTCHA_HITL_ENABLED: "1",
+      }),
     (error: unknown) => {
       assert.ok(error instanceof NotificationConfigError);
       assert.match(error.message, /notification channel/i);
@@ -172,12 +178,13 @@ test("parseNotificationSettings rejects SMTP credentials without OPERATOR_EMAIL 
     () =>
       parseNotificationSettings({
         RAILWAY_ENVIRONMENT: "production",
+        CAPTCHA_HITL_ENABLED: "1",
         SMTP_USER: "ops@example.com",
         SMTP_PASS: "app-password",
       }),
     (error: unknown) => {
       assert.ok(error instanceof NotificationConfigError);
-      assert.match(error.message, /can deliver alerts/i);
+      assert.match(error.message, /can deliver CAPTCHA HITL alerts/i);
       return true;
     },
   );
@@ -189,29 +196,24 @@ test("parseNotificationSettings rejects SMTP without OPERATOR_EMAIL on Render we
       parseNotificationSettings({
         RENDER: "true",
         RENDER_SERVICE_TYPE: "web",
+        CAPTCHA_HITL_ENABLED: "1",
         SMTP_USER: "ops@example.com",
         SMTP_PASS: "app-password",
       }),
     (error: unknown) => {
       assert.ok(error instanceof NotificationConfigError);
-      assert.match(error.message, /can deliver alerts/i);
+      assert.match(error.message, /can deliver CAPTCHA HITL alerts/i);
       return true;
     },
   );
 });
 
 test("parseNotificationSettings requires a channel on Render web services", () => {
-  assert.throws(
-    () =>
-      parseNotificationSettings({
-        RENDER: "true",
-        RENDER_SERVICE_TYPE: "web",
-      }),
-    (error: unknown) => {
-      assert.ok(error instanceof NotificationConfigError);
-      assert.match(error.message, /notification channel/i);
-      return true;
-    },
+  assert.doesNotThrow(() =>
+    parseNotificationSettings({
+      RENDER: "true",
+      RENDER_SERVICE_TYPE: "web",
+    }),
   );
 });
 
@@ -331,13 +333,12 @@ test("buildSmsBody succeeds when target page uses http on same host", () => {
   assert.match(body, /Solve here: https:\/\/localhost:4021/);
 });
 
-test("buildSmsBody tells operator not to use phone solve links for cross-domain targets", () => {
+test("buildSmsBody states that cross-domain targets are unsupported", () => {
   const body = buildSmsBody({
     ...baseAlert,
     pageUrl: "https://railway.com/login",
   });
-  assert.match(body, /No phone action/i);
-  assert.match(body, /600010/);
+  assert.match(body, /cannot solve/i);
   assert.match(body, /railway\.com/);
   assert.doesNotMatch(body, /Solve here:/);
 });
@@ -425,18 +426,36 @@ test("renderOperatorSmsConsentPage documents operator opt-in for Twilio verifica
   assert.doesNotMatch(html, /<script>/);
 });
 
-test("renderSolvePage delegates cross-domain targets without rendering a broken widget", () => {
+test("renderSolvePage explains unsupported cross-domain targets without rendering a widget", () => {
   const task: CaptchaTask = {
     ...baseTask(),
     captcha_type: "turnstile",
     pageurl: "https://railway.com/login",
   };
   const html = renderSolvePage(task, task.solve_token);
-  assert.match(html, /No action needed on your phone/i);
-  assert.match(html, /600010/);
+  assert.match(html, /CAPTCHA target is not supported/i);
   assert.match(html, /railway\.com/);
   assert.doesNotMatch(html, /cf-turnstile/);
   assert.doesNotMatch(html, /id="submit-btn"/);
+});
+
+test("CAPTCHA fulfillment rejects cross-domain targets", () => {
+  assert.throws(
+    () =>
+      assertCaptchaFulfillmentSupported({
+        sitekey: "site-key",
+        pageurl: "https://example.com/login",
+        captcha_type: "turnstile",
+      }),
+    /cross-domain automatic solving is not available/,
+  );
+  assert.doesNotThrow(() =>
+    assertCaptchaFulfillmentSupported({
+      sitekey: "site-key",
+      pageurl: `${CONFIG.publicUrl}/captcha-login`,
+      captcha_type: "turnstile",
+    }),
+  );
 });
 
 test("renderSolvePage injects task id, solve token, and solve endpoint safely", () => {
@@ -526,9 +545,18 @@ test("captcha dev bypass accepts CAPTCHA_DEV_BYPASS_KEY or MCP_API_KEY", () => {
   );
 });
 
-test("isCaptchaStorageConfigured reflects REDIS_URL", () => {
+test("isCaptchaStorageConfigured requires explicit enablement and REDIS_URL", () => {
   const previous = process.env.REDIS_URL;
+  const previousEnabled = process.env.CAPTCHA_HITL_ENABLED;
   delete process.env.REDIS_URL;
+  process.env.CAPTCHA_HITL_ENABLED = "1";
+  assert.equal(isCaptchaStorageConfigured(), false);
+  process.env.REDIS_URL = "redis://localhost:6379";
+  assert.equal(isCaptchaStorageConfigured(), true);
+  delete process.env.CAPTCHA_HITL_ENABLED;
   assert.equal(isCaptchaStorageConfigured(), false);
   if (previous) process.env.REDIS_URL = previous;
+  else delete process.env.REDIS_URL;
+  if (previousEnabled) process.env.CAPTCHA_HITL_ENABLED = previousEnabled;
+  else delete process.env.CAPTCHA_HITL_ENABLED;
 });

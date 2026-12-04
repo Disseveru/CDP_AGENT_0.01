@@ -104,6 +104,8 @@ export interface VerifySettlementInput {
   hash: string;
   network?: string;
   expectedTo?: string;
+  expectedToken?: string;
+  expectedAmountAtomic?: string;
 }
 
 export interface VerifySettlementResult {
@@ -112,33 +114,75 @@ export interface VerifySettlementResult {
   tx: GetTxStatusResult;
   expectedTo: string | null;
   toMatched: boolean | null;
+  matchedBy: "transaction" | "token_transfer" | null;
+}
+
+export function matchSettlementRecipient(
+  tx: GetTxStatusResult,
+  expected: {
+    to?: string | null;
+    token?: string | null;
+    amountAtomic?: string | null;
+  },
+): {
+  toMatched: boolean | null;
+  matchedBy: VerifySettlementResult["matchedBy"];
+} {
+  if (!expected.to) {
+    return { toMatched: null, matchedBy: null };
+  }
+
+  const expectedTo = expected.to.toLowerCase();
+  const expectedToken = expected.token?.toLowerCase();
+  const expectedAmount = expected.amountAtomic;
+  const transferMatch = tx.tokenTransfers.some(
+    (transfer) =>
+      transfer.to.toLowerCase() === expectedTo &&
+      (!expectedToken || transfer.token.toLowerCase() === expectedToken) &&
+      (!expectedAmount || transfer.value === expectedAmount),
+  );
+  const transactionMatch =
+    tx.to?.toLowerCase() === expectedTo &&
+    !expectedToken &&
+    (!expectedAmount || tx.valueWei === expectedAmount);
+  return {
+    toMatched: transferMatch || transactionMatch,
+    matchedBy: transferMatch
+      ? "token_transfer"
+      : transactionMatch
+        ? "transaction"
+        : null,
+  };
 }
 
 export async function verifySettlementTx(input: VerifySettlementInput): Promise<VerifySettlementResult> {
   const tx = await getTxStatus({ hash: input.hash, network: input.network });
   const expectedTo = input.expectedTo ? String(input.expectedTo).trim() : null;
-
-  let toMatched: boolean | null = null;
-  if (expectedTo && tx.to) {
-    toMatched = tx.to.toLowerCase() === expectedTo.toLowerCase();
-  }
+  const { toMatched, matchedBy } = matchSettlementRecipient(tx, {
+    to: expectedTo,
+    token: input.expectedToken ? String(input.expectedToken).trim() : null,
+    amountAtomic: input.expectedAmountAtomic
+      ? String(input.expectedAmountAtomic).trim()
+      : null,
+  });
 
   if (tx.status === "not_found") {
-    return { verified: false, reason: "Transaction not found on the requested network.", tx, expectedTo, toMatched };
+    return { verified: false, reason: "Transaction not found on the requested network.", tx, expectedTo, toMatched, matchedBy };
   }
   if (tx.status === "pending") {
-    return { verified: false, reason: "Transaction is still pending.", tx, expectedTo, toMatched };
+    return { verified: false, reason: "Transaction is still pending.", tx, expectedTo, toMatched, matchedBy };
   }
   if (tx.status === "reverted") {
-    return { verified: false, reason: "Transaction reverted on-chain.", tx, expectedTo, toMatched };
+    return { verified: false, reason: "Transaction reverted on-chain.", tx, expectedTo, toMatched, matchedBy };
   }
   if (toMatched === false) {
     return {
       verified: false,
-      reason: `Recipient mismatch. on-chain to=${tx.to} expected=${expectedTo}`,
+      reason: `Recipient mismatch. transaction to=${tx.to}; token transfers=${tx.tokenTransfers.length}; expected=${expectedTo}`,
       tx,
       expectedTo,
       toMatched,
+      matchedBy,
     };
   }
 
@@ -148,6 +192,7 @@ export async function verifySettlementTx(input: VerifySettlementInput): Promise<
     tx,
     expectedTo,
     toMatched,
+    matchedBy,
   };
 }
 

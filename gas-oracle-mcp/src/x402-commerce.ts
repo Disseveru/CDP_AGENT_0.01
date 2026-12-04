@@ -6,7 +6,7 @@
  * that buyer agents need before they spend USDC.
  */
 import { parseUsdAmount } from "./agent-commerce.js";
-import { assertSafePublicUrl } from "./http-safety.js";
+import { assertSafePublicUrl, withSafePublicUrl } from "./http-safety.js";
 
 const MAX_PROBE_BODY = 32_768;
 const PROBE_TIMEOUT_MS = 8_000;
@@ -218,14 +218,29 @@ export interface ProbeX402Result {
   probedAt: string;
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit = {}): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
-  try {
-    return await fetch(url, { ...init, redirect: "manual", signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+): Promise<{ status: number; ok: boolean; text: string }> {
+  return withSafePublicUrl(url, async (safeUrl, dispatcher) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+    try {
+      const res = await fetch(safeUrl, {
+        ...init,
+        redirect: "manual",
+        signal: controller.signal,
+        dispatcher,
+      } as RequestInit & { dispatcher: typeof dispatcher });
+      return {
+        status: res.status,
+        ok: res.ok,
+        text: await res.text(),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }
 
 export async function probeX402Endpoint(input: {
@@ -252,7 +267,7 @@ export async function probeX402Endpoint(input: {
     });
     reachable = true;
     httpStatus = response.status;
-    const text = await response.text();
+    const text = response.text;
     const clipped = text.slice(0, MAX_PROBE_BODY);
     try {
       decode = decode402Payload(JSON.parse(clipped), response.status);
