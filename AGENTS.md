@@ -224,7 +224,7 @@ Railway env vars for operator alerts: `OPERATOR_SMS_NUMBER` (default `+174722418
 
 **Railway API access from cloud agents:** `RAILWAY_TOKEN` (injected) supports **read** operations via GraphQL (logs, variables, deployments). Secret variable **writes** are blocked from this environment (403); update `CDP_*` or `MCP_API_KEY` in the Railway dashboard if credentials are corrupted.
 
-**Known boot-log issue (2026-06-18):** Railway `CDP_API_KEY` / `CDP_PRIVATE_KEY` contain stray whitespace and fail CDP facilitator auth (401). AgentWire falls back to `https://facilitator.xpay.sh` and stays `ready`, but CDP Bazaar auto-listing needs valid CDP keys. Fix: re-paste the three CDP vars in Railway Variables (single-line PEM with `\\n` for the private key), then redeploy.
+**Known boot-log issue (2026-06-18):** Railway `CDP_API_KEY` / `CDP_PRIVATE_KEY` contain stray whitespace and fail CDP facilitator auth (401). Managed production does not fall back to another facilitator: free tools can remain operational, but paid tools become degraded until valid CDP credentials are redeployed. Re-paste the three CDP vars in Railway Variables (single-line PEM with `\\n` for the private key), then redeploy.
 
 The former Instadapp DSA/Avocado flash-loan searcher and legacy smart-wallet integrations were retired because their dependency trees contained unpatched security advisories.
 

@@ -98,7 +98,7 @@ If the CDP facilitator fails to initialize, AgentWire still serves free tools
 
 ### 3. Go live on mainnet (real USDC)
 
-Keep `NETWORK=base` in Railway variables and redeploy. After the first paid call settles through the CDP facilitator, your service auto-lists in the **x402 Bazaar** where buyer agents discover it.
+Keep `NETWORK=base` in Railway variables and redeploy. After a paid call settles through the CDP facilitator, the resource is eligible for **x402 Bazaar** indexing. Confirm the deployed URL appears in the live Bazaar; settlement does not guarantee immediate or permanent visibility.
 
 ## How it works (agent workflow)
 
@@ -122,13 +122,14 @@ npm install --legacy-peer-deps
 cp .env.example .env   # paste CDP API keys and PAY_TO_ADDRESS
 npm start
 npm run smoke-test     # free
-npm run paid-test      # settles real testnet USDC
+npm run paid-test      # representative core settlement flow with testnet USDC
 ```
 
 Cloud secret managers often inject `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET`; AgentWire accepts those aliases too.
 
 ## Revenue
 
-Every paid tool call settles USDC to the explicit `PAY_TO_ADDRESS` on managed production
-deployments. On testnet it's fake USDC; on mainnet it's real. The repository no longer
-silently substitutes a revenue wallet in production.
+Every paid tool call uses the x402 upfront flow and must settle USDC to the explicit
+`PAY_TO_ADDRESS` before the tool handler runs. On testnet it's test USDC; on mainnet
+it's real. The repository validates the EVM address and canonical USDC asset contract,
+but only the deployment operator can prove control of the payout address.

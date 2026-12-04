@@ -219,7 +219,7 @@ async function main() {
   console.log("  • bazaarResourceServerExtension + declareDiscoveryExtension — implemented in code");
   console.log("  • CDP facilitator URL — configured");
   console.log("  • paymentPayload.resource — set on all paid routes/tools");
-  console.log("  • At least one CDP settlement — required for auto-indexing");
+  console.log("  • At least one CDP settlement — required for Bazaar eligibility");
   console.log("  • Activity every 30 days — keep one paid call/month to stay visible");
 
   if (!shouldSettle) {
@@ -270,20 +270,20 @@ async function main() {
     process.exit(mcpSettle.status || 1);
   }
 
-  if (process.argv.includes("--all-mcp")) {
+  if (process.argv.includes("--core-mcp")) {
     console.log("");
-    console.log("Settling all paid MCP tools for Bazaar indexing...");
-    const allMcp = spawnSync(
+    console.log("Settling representative core MCP tools for Bazaar indexing...");
+    const coreMcp = spawnSync(
       tsxPath,
-      ["scripts/production-bazaar-settle.ts", "--all-mcp"],
+      ["scripts/production-bazaar-settle.ts", "--core-mcp"],
       {
         cwd: join(repoRoot, "gas-oracle-mcp"),
         stdio: "inherit",
         env: settleEnv,
       },
     );
-    if (allMcp.status !== 0) {
-      process.exit(allMcp.status || 1);
+    if (coreMcp.status !== 0) {
+      process.exit(coreMcp.status || 1);
     }
 
     console.log("");

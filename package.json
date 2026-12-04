@@ -23,7 +23,7 @@
     "render:provision-notifications": "node scripts/render-provision-notifications.mjs",
     "render:fix-cdp": "node scripts/render-fix-cdp.mjs",
     "render:bazaar-verify": "node scripts/render-bazaar-verify.mjs",
-    "agentic-market:setup": "node scripts/render-bazaar-verify.mjs https://gas-oracle-mcp-production.up.railway.app --settle --all-mcp",
+    "agentic-market:setup": "node scripts/render-bazaar-verify.mjs https://gas-oracle-mcp-production.up.railway.app --settle --core-mcp",
     "render:keepalive": "node scripts/render-keepalive.mjs",
     "render:keepalive:daemon": "node scripts/render-keepalive-daemon.mjs",
     "render:keepalive:start": "node scripts/start-render-keepalive.mjs",

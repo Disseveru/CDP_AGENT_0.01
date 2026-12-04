@@ -30,11 +30,9 @@ import {
   createCaptchaTask,
   getCaptchaStatus,
   parseSubmitBody,
-  shouldPreserveCaptchaTaskAfterSettlementError,
-  shouldPreserveHandlerResultAfterMcpSettlementFailure,
   waitForCaptchaSolution,
 } from "./captcha/tasks.js";
-import { deleteCaptchaTask, getCaptchaTask, isCaptchaStorageConfigured } from "./captcha/store.js";
+import { getCaptchaTask, isCaptchaStorageConfigured } from "./captcha/store.js";
 import { notifyOperator } from "./captcha/notifications.js";
 import { renderSolvePage } from "./captcha/solve-page.js";
 import { renderOperatorSmsConsentPage } from "./captcha/operator-sms-consent-page.js";
@@ -281,7 +279,7 @@ const TOOL_DEFINITIONS: PaidToolDefinition[] = [
     },
     example: {
       sitekey: "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI",
-      pageurl: "https://example.com/login",
+      pageurl: `${CONFIG.publicUrl}/login`,
       captcha_type: "recaptcha",
     },
     outputExample: {
@@ -432,10 +430,10 @@ function buildServiceCard(state: RuntimeState): Record<string, unknown> {
           captchaEndpoint: {
             url: `${CONFIG.publicUrl}/api/v1/captcha/submit`,
             method: "POST",
-            price: CONFIG.prices.captchaBypass,
+            price: CONFIG.prices.captchaSubmit,
             description:
               `Human CAPTCHA solving for pages hosted on the AgentWire public domain. ` +
-              `Costs ${CONFIG.prices.captchaBypass} USDC per solve.`,
+              `Costs ${CONFIG.prices.captchaSubmit} USDC per submission.`,
             supportedTypes: ["recaptcha", "hcaptcha", "turnstile"],
             example: {
               request: {
@@ -523,7 +521,17 @@ async function handleDiscoveryRequest(
     method: req.method,
     paymentHeader: readPaymentHeader(req),
   };
-  const paymentResult = await state.discoveryHttpServer.processHTTPRequest(requestContext);
+  let paymentResult;
+  try {
+    paymentResult = await state.discoveryHttpServer.processHTTPRequest(requestContext);
+  } catch (error) {
+    console.error("[x402] Discovery payment processing failed:", error);
+    res.status(503).json({
+      error: "settlement_unavailable",
+      message: "The payment facilitator did not return a verifiable settlement response.",
+    });
+    return;
+  }
 
   if (paymentResult.type === "payment-error") {
     writeHttpInstructions(res, paymentResult.response);
@@ -543,6 +551,8 @@ async function handleDiscoveryRequest(
         responseBody,
         responseHeaders: { "Content-Type": "application/json" },
       },
+      undefined,
+      paymentResult.beforeHandlerSettlement,
     );
 
     if (!settlement.success) {
@@ -647,7 +657,17 @@ async function handleCaptchaSubmitRequest(
     method: req.method,
     paymentHeader: readPaymentHeader(req),
   };
-  const paymentResult = await state.discoveryHttpServer.processHTTPRequest(requestContext);
+  let paymentResult;
+  try {
+    paymentResult = await state.discoveryHttpServer.processHTTPRequest(requestContext);
+  } catch (error) {
+    console.error("[captcha] Payment processing failed before task creation:", error);
+    res.status(503).json({
+      error: "settlement_unavailable",
+      message: "The payment facilitator did not return a verifiable settlement response.",
+    });
+    return;
+  }
 
   if (paymentResult.type === "payment-error") {
     writeHttpInstructions(res, paymentResult.response);
@@ -659,20 +679,6 @@ async function handleCaptchaSubmitRequest(
     return;
   }
 
-  let created;
-  try {
-    created = await createCaptchaTask(input, { notify: false });
-  } catch (error) {
-    console.error("[captcha] Task creation failed after payment verification:", error);
-    res.status(503).json({
-      error: "captcha_task_failed",
-      message: error instanceof Error ? error.message : String(error),
-    });
-    return;
-  }
-
-  const body = created;
-  const responseBody = Buffer.from(JSON.stringify(body));
   let settlement;
   try {
     settlement = await state.discoveryHttpServer.processSettlement(
@@ -681,46 +687,37 @@ async function handleCaptchaSubmitRequest(
       paymentResult.declaredExtensions,
       {
         request: requestContext,
-        responseBody,
         responseHeaders: { "Content-Type": "application/json" },
       },
+      undefined,
+      paymentResult.beforeHandlerSettlement,
     );
   } catch (error) {
-    if (shouldPreserveCaptchaTaskAfterSettlementError(error)) {
-      console.warn(
-        "[captcha] Settlement response could not be parsed; preserving task (payment likely settled):",
-        error,
-      );
-      void notifyOperator({
-        taskId: created.task_id,
-        solveUrl: created.solve_url,
-        captchaType: input.captcha_type,
-        pageUrl: input.pageurl,
-      }).catch((notifyError) => {
-        console.error("[captcha] Operator alert failed:", notifyError);
-      });
-      res.status(201).json(body);
-      return;
-    }
-
-    await deleteCaptchaTask(created.task_id).catch((rollbackError) => {
-      console.error("[captcha] Failed to roll back task after settlement throw:", rollbackError);
-    });
-    console.error("[captcha] Settlement threw after task creation:", error);
+    console.error("[captcha] Settlement receipt could not be verified:", error);
     res.status(503).json({
-      error: "settlement_failed",
-      message: error instanceof Error ? error.message : String(error),
+      error: "settlement_unavailable",
+      message: "The payment facilitator did not return a verifiable settlement response.",
     });
     return;
   }
 
   if (!settlement.success) {
-    await deleteCaptchaTask(created.task_id).catch((error) => {
-      console.error("[captcha] Failed to roll back task after settlement failure:", error);
-    });
     writeHttpInstructions(res, settlement.response);
     return;
   }
+
+  let created;
+  try {
+    created = await createCaptchaTask(input, { notify: false });
+  } catch (error) {
+    console.error("[captcha] Task creation failed after verified settlement:", error);
+    res.status(503).json({
+      error: "captcha_task_failed",
+      message: "Payment settled, but CAPTCHA task creation failed. Contact the operator with the settlement receipt.",
+    });
+    return;
+  }
+  const body = created;
 
   void notifyOperator({
     taskId: created.task_id,
@@ -778,74 +775,14 @@ async function removeInboxEventsAfterSettlement(
   throw lastError;
 }
 
-interface McpToolResult {
-  content?: { type: string; text?: string }[];
-  isError?: boolean;
-  _meta?: Record<string, unknown>;
-}
-
-async function recoverMcpResultAfterFacilitatorParseFailure(
-  result: McpToolResult,
-  options: {
-    toolName: string;
-    meta: Record<string, unknown> | undefined;
-    pendingSettledHandlerResults: Map<string, McpToolResult>;
-    pendingDrainAcks: Map<string, PendingDrainAck>;
-  },
-): Promise<{ result: McpToolResult; settlementSucceeded: boolean }> {
-  if (!shouldPreserveHandlerResultAfterMcpSettlementFailure(result)) {
-    return { result, settlementSucceeded: false };
-  }
-
-  const paymentKey = paymentKeyFromMeta(options.meta);
-  console.warn(
-    `[x402] Facilitator settle response unparseable for ${options.toolName}; ` +
-      `preserving handler result (payment likely settled)`,
-  );
-
-  let recovered = result;
-  if (paymentKey) {
-    const stashed = options.pendingSettledHandlerResults.get(paymentKey);
-    options.pendingSettledHandlerResults.delete(paymentKey);
-    if (stashed) {
-      recovered = stashed;
-    }
-  }
-
-  if (options.toolName === "drain_inbox" && paymentKey) {
-    const pending = options.pendingDrainAcks.get(paymentKey);
-    if (pending) {
-      try {
-        await removeInboxEventsAfterSettlement(
-          pending.inboxId,
-          pending.secret,
-          pending.eventIds,
-        );
-      } catch (error) {
-        console.error(
-          `[drain] Failed to delete inbox events after facilitator parse failure recovery ` +
-            `(inbox=${pending.inboxId}, count=${pending.eventIds.length}, ` +
-            `attempts=${DRAIN_ACK_DELETE_ATTEMPTS}):`,
-          error,
-        );
-      }
-      options.pendingDrainAcks.delete(paymentKey);
-    }
-  }
-
-  return { result: recovered, settlementSucceeded: true };
-}
-
 function buildMcpServer(state: RuntimeState): McpServer {
   const mcpServer = new McpServer({
     name: CONFIG.serviceName,
     version: CONFIG.serviceVersion,
   });
 
-  /** Peeks held until x402 settlement succeeds for a matching payment payload. */
+  /** Settled drain results awaiting queue acknowledgement. */
   const pendingDrainAcks = new Map<string, PendingDrainAck>();
-  /** Handler results stashed before settlement for facilitator parse-failure recovery. */
-  const pendingSettledHandlerResults = new Map<string, McpToolResult>();
 
   if (isReady(state)) {
     for (const { definition, accepts, extensions } of state.tools) {
@@ -863,15 +800,8 @@ function buildMcpServer(state: RuntimeState): McpServer {
           onBeforeExecution: async () => {
             console.log(`[x402] Payment verified for ${definition.name}, executing...`);
           },
-          onAfterExecution: async ({ paymentPayload, result }) => {
-            if (result?.isError) {
-              return;
-            }
-            pendingSettledHandlerResults.set(paymentKeyFromPayload(paymentPayload), result);
-          },
           onAfterSettlement: async ({ paymentPayload, settlement }) => {
             const paymentKey = paymentKeyFromPayload(paymentPayload);
-            pendingSettledHandlerResults.delete(paymentKey);
             const pending = pendingDrainAcks.get(paymentKey);
             if (pending) {
               if (settlement.success) {
@@ -924,20 +854,11 @@ function buildMcpServer(state: RuntimeState): McpServer {
 
       mcpServer.tool(definition.name, definition.description, definition.zodShape, async (args, extra) => {
         const paidResult = await paidHandler(args, extra);
-        const recovery = await recoverMcpResultAfterFacilitatorParseFailure(paidResult, {
-          toolName: definition.name,
-          meta: extra._meta,
-          pendingSettledHandlerResults,
-          pendingDrainAcks,
-        });
-        let result = recovery.result as typeof paidResult;
+        const result = paidResult as typeof paidResult;
 
-        let settlement = result._meta?.[MCP_PAYMENT_RESPONSE_META_KEY] as
+        const settlement = result._meta?.[MCP_PAYMENT_RESPONSE_META_KEY] as
           | { success?: boolean; errorReason?: string }
           | undefined;
-        if (recovery.settlementSucceeded) {
-          settlement = { success: true };
-        }
 
         if (definition.name === "request_human_captcha_bypass") {
           if (settlement?.success === false) {

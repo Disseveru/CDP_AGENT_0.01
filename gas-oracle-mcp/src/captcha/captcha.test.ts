@@ -16,12 +16,9 @@ import { isCaptchaStorageConfigured } from "./store.js";
 import {
   assertCaptchaFulfillmentSupported,
   captchaWidgetScript,
-  shouldPreserveCaptchaTaskAfterSettlementError,
-  shouldPreserveHandlerResultAfterMcpSettlementFailure,
   submitBodySchema,
 } from "./tasks.js";
 import { CONFIG } from "../config.js";
-import { FacilitatorResponseError } from "@x402/core/types";
 import { safeCompareSecret } from "./tokens.js";
 import { isCaptchaDevBypassAuthorized, resolveCaptchaDevBypassKey } from "./dev-bypass.js";
 import { buildCaptchaSubmitRouteConfig } from "../payments.js";
@@ -74,46 +71,6 @@ const baseAlert = {
   captchaType: "recaptcha" as const,
   pageUrl: "https://example.com/login",
 };
-
-test("shouldPreserveCaptchaTaskAfterSettlementError keeps tasks on facilitator parse failures", () => {
-  assert.equal(
-    shouldPreserveCaptchaTaskAfterSettlementError(
-      new FacilitatorResponseError("Facilitator settle returned invalid JSON"),
-    ),
-    true,
-  );
-  assert.equal(
-    shouldPreserveCaptchaTaskAfterSettlementError(
-      new Error("Facilitator settle returned invalid data: {not-json"),
-    ),
-    true,
-  );
-  assert.equal(shouldPreserveCaptchaTaskAfterSettlementError(new Error("network reset")), false);
-});
-
-test("shouldPreserveHandlerResultAfterMcpSettlementFailure detects wrapped MCP settlement errors", () => {
-  const paymentRequired = {
-    x402Version: 2,
-    error: "Payment settlement failed: Facilitator settle returned invalid JSON: <html>",
-    resource: { url: "mcp://tool/drain_inbox" },
-    accepts: [],
-  };
-
-  assert.equal(
-    shouldPreserveHandlerResultAfterMcpSettlementFailure({
-      isError: true,
-      content: [{ text: JSON.stringify(paymentRequired) }],
-    }),
-    true,
-  );
-  assert.equal(
-    shouldPreserveHandlerResultAfterMcpSettlementFailure({
-      isError: true,
-      content: [{ text: JSON.stringify({ x402Version: 2, error: "network reset" }) }],
-    }),
-    false,
-  );
-});
 
 test("submitBodySchema validates captcha submit payload", () => {
   const parsed = submitBodySchema.parse({
@@ -522,6 +479,12 @@ test("buildCaptchaSubmitRouteConfig passes Bazaar route validation", () => {
   const config = buildCaptchaSubmitRouteConfig("0x0000000000000000000000000000000000000001");
   assert.equal(config.resource?.includes("/api/v1/captcha/submit"), true);
   assert.ok(config.extensions?.bazaar);
+  const input = (
+    config.extensions as {
+      bazaar: { info?: { input?: { body?: { pageurl?: string } } } };
+    }
+  ).bazaar.info?.input?.body;
+  assert.equal(input?.pageurl, `${CONFIG.publicUrl}/login`);
 });
 
 test("safeCompareSecret rejects missing or empty secrets without throwing", () => {

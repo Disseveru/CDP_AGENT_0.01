@@ -8,7 +8,7 @@
  *   npx tsx scripts/production-bazaar-settle.ts
  *
  * Settles the cheapest paid surface (GET / discovery card) by default.
- * Pass --mcp to settle peek_inbox, or --all-mcp to index every paid MCP tool.
+ * Pass --mcp to settle peek_inbox, or --core-mcp to settle the core inbox/fetch/relay tools.
  * Pass --http-captcha to settle POST /api/v1/captcha/submit (triggers operator alert).
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -43,7 +43,7 @@ async function settleHttpCaptchaSubmit(signer: ClientEvmSigner): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       sitekey: "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI",
-      pageurl: "https://example.com/login",
+      pageurl: `${BASE_URL}/login`,
       captcha_type: "recaptcha",
     }),
   });
@@ -113,7 +113,7 @@ async function createTestInbox(): Promise<{ inboxId: string; secret: string }> {
   return inbox;
 }
 
-const ALL_MCP_TOOLS: Array<{
+const CORE_MCP_TOOLS: Array<{
   name: string;
   args: (inbox: { inboxId: string; secret: string }) => Record<string, unknown>;
 }> = [
@@ -147,9 +147,9 @@ const ALL_MCP_TOOLS: Array<{
   },
 ];
 
-async function settleAllMcpTools(signer: ClientEvmSigner): Promise<void> {
+async function settleCoreMcpTools(signer: ClientEvmSigner): Promise<void> {
   const inbox = await createTestInbox();
-  for (const tool of ALL_MCP_TOOLS) {
+  for (const tool of CORE_MCP_TOOLS) {
     await settleMcpTool(signer, tool.name, tool.args(inbox));
   }
 }
@@ -172,7 +172,7 @@ async function resolveBuyerSigner(): Promise<{ signer: ClientEvmSigner; address:
 }
 
 async function main(): Promise<void> {
-  const settleAllMcp = process.argv.includes("--all-mcp");
+  const settleCoreMcp = process.argv.includes("--core-mcp");
   const settleMcpPeek = process.argv.includes("--mcp");
   const settleHttpCaptcha = process.argv.includes("--http-captcha");
 
@@ -180,8 +180,8 @@ async function main(): Promise<void> {
   console.log(`[settle] Buyer EOA: ${address}`);
   console.log(`[settle] Target: ${BASE_URL}`);
 
-  if (settleAllMcp) {
-    await settleAllMcpTools(signer);
+  if (settleCoreMcp) {
+    await settleCoreMcpTools(signer);
   } else if (settleMcpPeek) {
     const inbox = await createTestInbox();
     await settleMcpTool(signer, "peek_inbox", {
@@ -194,7 +194,9 @@ async function main(): Promise<void> {
     await settleDiscovery(signer);
   }
 
-  console.log("[settle] CDP settlement complete — Bazaar indexing should follow within minutes.");
+  console.log(
+    "[settle] CDP settlement complete — the resource is eligible for Bazaar indexing; verify its live listing separately.",
+  );
 }
 
 main().catch((error) => {

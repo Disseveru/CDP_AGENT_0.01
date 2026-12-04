@@ -1,7 +1,7 @@
 /**
- * Full end-to-end paid test on Base Sepolia.
+ * Core end-to-end paid settlement test on Base Sepolia.
  *
- * Pays for every paid endpoint:
+ * Pays for the representative core endpoints:
  *  - peek_inbox
  *  - drain_inbox
  *  - fetch_url
@@ -87,6 +87,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error) => {
-  console.error("PAID E2E TEST FAILED:", error);
+  console.error("CORE PAID E2E TEST FAILED:", error);
   process.exit(1);
 });

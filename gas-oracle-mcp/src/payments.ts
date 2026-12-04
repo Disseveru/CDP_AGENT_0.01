@@ -19,6 +19,7 @@ import {
 } from "@x402/core/server";
 import type { FacilitatorConfig, RouteConfig } from "@x402/core/server";
 import type { PaymentRequirements } from "@x402/core/types";
+import { getDefaultAsset } from "@x402/evm";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import {
   bazaarResourceServerExtension,
@@ -307,13 +308,31 @@ export async function buildAccepts(
   payTo: string,
   price: string,
 ): Promise<PaymentRequirements[]> {
-  return resourceServer.buildPaymentRequirements({
+  const accepts = await resourceServer.buildPaymentRequirements({
     scheme: "exact",
     network: CONFIG.caip2Network,
     payTo,
     price,
     maxTimeoutSeconds: 120,
+    extra: { paymentFlow: "upfront" },
   });
+  assertCanonicalUsdcRequirements(accepts);
+  return accepts;
+}
+
+function assertCanonicalUsdcRequirements(accepts: PaymentRequirements[]): void {
+  const usdc = getDefaultAsset(CONFIG.caip2Network, "USDC");
+  for (const requirement of accepts) {
+    if (requirement.asset.toLowerCase() !== usdc.asset.toLowerCase()) {
+      throw new Error(
+        `Payment requirement for ${CONFIG.caip2Network} used unexpected asset ` +
+          `${requirement.asset}; expected USDC ${usdc.asset}.`,
+      );
+    }
+    if (requirement.extra?.paymentFlow !== "upfront") {
+      throw new Error("Payment requirement must use the upfront x402 payment flow.");
+    }
+  }
 }
 
 function rootResourceUrl(): string {
@@ -338,6 +357,7 @@ export function buildDiscoveryRouteConfig(payTo: string): RouteConfig {
         payTo,
         price: CONFIG.prices.discovery,
         maxTimeoutSeconds: 300,
+        extra: { paymentFlow: "upfront" },
       },
       resource: rootResourceUrl(),
       description: "AgentWire service card for webhook inbox relay and web fetch infrastructure.",
@@ -362,7 +382,7 @@ export function buildCaptchaSubmitRouteConfig(payTo: string): RouteConfig {
     bodyType: "json",
     input: {
       sitekey: "6LeIxAcTAAAAAJcZVRqyHh71UMIEGNQ_MXjiZKhI",
-      pageurl: "https://example.com/login",
+      pageurl: `${CONFIG.publicUrl}/login`,
       captcha_type: "recaptcha",
     },
     inputSchema: {
@@ -393,6 +413,7 @@ export function buildCaptchaSubmitRouteConfig(payTo: string): RouteConfig {
         payTo,
         price: CONFIG.prices.captchaSubmit,
         maxTimeoutSeconds: 120,
+        extra: { paymentFlow: "upfront" },
       },
       resource,
       description:

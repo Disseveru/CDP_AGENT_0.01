@@ -145,13 +145,13 @@ address only as a convenience. Public x402 access is the default; set
 ### Test it
 
 ```bash
-npm run smoke-test     # no payment; verifies tool listing + x402 challenge + Bazaar metadata
-npm run paid-test      # full E2E on Base Sepolia using a local buyer and CDP USDC faucet
+npm run smoke-test     # no payment; verifies every configured tool's x402 challenge + Bazaar metadata
+npm run paid-test      # representative core payment E2E on Base Sepolia
 ```
 
 ### Go live on mainnet
 
-Change `NETWORK=base` in `.env` and restart. Payments will then settle in real USDC via the CDP facilitator, and the service is auto-indexed in the x402 Bazaar after the first sale.
+Change `NETWORK=base` in `.env` and restart. Payments will then settle in real USDC via the CDP facilitator. A successful CDP settlement makes the resource eligible for x402 Bazaar indexing; verify the live listing separately because indexing and visibility are not guaranteed.
 
 ### Deploy on Railway
 

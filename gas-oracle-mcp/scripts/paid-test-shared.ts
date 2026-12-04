@@ -158,7 +158,7 @@ export async function runAllPaidEndpointTests(
 }
 
 export function printSettlementSummary(results: PaidToolResult[], explorerBase: string): void {
-  console.log(`\nPAID E2E TEST PASSED - ${results.length} paid endpoint(s):`);
+  console.log(`\nCORE PAID E2E TEST PASSED - ${results.length} representative endpoint(s):`);
   for (const [index, result] of results.entries()) {
     if (result.settlementTx) {
       console.log(`  ${index + 1}. ${result.toolName}: ${explorerBase}/tx/${result.settlementTx}`);

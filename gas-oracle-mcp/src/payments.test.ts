@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { validateDiscoveryExtensionSpec } from "@x402/extensions/bazaar";
 
+import { CONFIG } from "./config.js";
 import {
   buildCaptchaSubmitRouteConfig,
   buildDiscoveryRouteConfig,
@@ -30,6 +31,10 @@ test("buildDiscoveryRouteConfig matches Agentic Market wizard shape", () => {
   const outputExample = (bazaar as { info?: { output?: { example?: { payTo?: string } } } }).info
     ?.output?.example;
   assert.equal(outputExample?.payTo, payTo);
+  assert.equal(
+    (config.accepts as { extra?: { paymentFlow?: string } }).extra?.paymentFlow,
+    "upfront",
+  );
 });
 
 test("buildCaptchaSubmitRouteConfig includes output schema", () => {
@@ -37,6 +42,16 @@ test("buildCaptchaSubmitRouteConfig includes output schema", () => {
   const bazaar = (config.extensions as { bazaar: Record<string, unknown> }).bazaar;
   const validation = validateDiscoveryExtensionSpec(bazaar);
   assert.equal(validation.valid, true, JSON.stringify(validation.errors));
+  assert.equal(
+    (config.accepts as { extra?: { paymentFlow?: string } }).extra?.paymentFlow,
+    "upfront",
+  );
+  const bazaarInput = (
+    bazaar as {
+      info?: { input?: { body?: { pageurl?: string } } };
+    }
+  ).info?.input?.body;
+  assert.equal(bazaarInput?.pageurl, `${CONFIG.publicUrl}/login`);
 });
 
 test("buildDiscoveryExtension includes MCP output schema from example", () => {
